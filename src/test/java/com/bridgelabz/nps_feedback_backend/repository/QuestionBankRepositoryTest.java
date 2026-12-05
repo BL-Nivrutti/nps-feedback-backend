@@ -55,6 +55,7 @@ class QuestionBankRepositoryTest {
 			.text("How likely are you to recommend the STEP session?")
 			.type(QuestionType.LINEAR_SCALE)
 			.nps(true)
+			.createdBy(1L)
 			.config(
 				QuestionConfig.builder()
 					.min(0)
@@ -70,6 +71,7 @@ class QuestionBankRepositoryTest {
 			.code("Q_PACE")
 			.text("How was the pace of this week's sessions?")
 			.type(QuestionType.MCQ)
+			.createdBy(1L)
 			.build();
 		mcqQuestion.replaceOptions(
 			List.of(

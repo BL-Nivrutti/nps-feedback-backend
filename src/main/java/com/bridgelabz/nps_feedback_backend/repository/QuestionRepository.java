@@ -2,6 +2,7 @@ package com.bridgelabz.nps_feedback_backend.repository;
 
 import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -42,5 +43,16 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
 
 	boolean existsByBankBankIdAndCodeIgnoreCase(Long bankId, String code);
 
+	boolean existsByBankBankIdAndCodeIgnoreCaseAndQuestionIdNot(Long bankId, String code, Long questionId);
+
 	long countByBankBankIdAndArchivedFalse(Long bankId);
+
+	@Query("""
+		SELECT q.bank.bankId, COUNT(q)
+		FROM Question q
+		WHERE q.bank.bankId IN :bankIds
+		  AND q.archived = false
+		GROUP BY q.bank.bankId
+		""")
+	List<Object[]> countActiveByBankIds(@Param("bankIds") Collection<Long> bankIds);
 }

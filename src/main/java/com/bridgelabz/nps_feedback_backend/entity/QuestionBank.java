@@ -9,6 +9,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -60,9 +61,19 @@ public class QuestionBank {
 	@Column(name = "created_by", nullable = false)
 	private Long createdBy;
 
+	/**
+	 * Reference to {@code app_user.user_id} of the admin who last updated this bank.
+	 */
+	@Column(name = "updated_by")
+	private Long updatedBy;
+
 	@Builder.Default
 	@Column(name = "is_archived", nullable = false)
 	private boolean archived = false;
+
+	@Version
+	@Column(name = "version", nullable = false)
+	private Long version;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -75,6 +86,9 @@ public class QuestionBank {
 		Instant now = Instant.now();
 		this.createdAt = now;
 		this.updatedAt = now;
+		if (this.updatedBy == null) {
+			this.updatedBy = this.createdBy;
+		}
 	}
 
 	@PreUpdate

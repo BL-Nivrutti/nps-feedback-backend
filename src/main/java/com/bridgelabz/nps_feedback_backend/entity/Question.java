@@ -20,6 +20,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -81,6 +82,16 @@ public class Question {
 	@Column(name = "is_archived", nullable = false)
 	private boolean archived = false;
 
+	@Column(name = "created_by")
+	private Long createdBy;
+
+	@Column(name = "updated_by")
+	private Long updatedBy;
+
+	@Version
+	@Column(name = "version", nullable = false)
+	private Long version;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -111,6 +122,9 @@ public class Question {
 		Instant now = Instant.now();
 		this.createdAt = now;
 		this.updatedAt = now;
+		if (this.updatedBy == null) {
+			this.updatedBy = this.createdBy;
+		}
 	}
 
 	@PreUpdate
