@@ -19,6 +19,4 @@ public class UserSummaryResponse {
     private String email;
     private Role role;
     private Long coeId;
-    private String coeCode;
-    private String coeName;
 }

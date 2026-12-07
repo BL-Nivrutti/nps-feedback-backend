@@ -3,8 +3,8 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
+import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
-import com.bridgelabz.nps_feedback_backend.entity.Coe;
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
@@ -23,12 +23,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -65,14 +67,13 @@ class AuthServiceImplTest {
 
     @Test
     void loginSucceedsAndStoresHashedRefreshToken() {
-        Coe coe = Coe.builder().coeId(104L).code("PCCOE").name("PCCOE").build();
         AppUser user = AppUser.builder()
                 .userId(2L)
                 .name("Anita Joshi")
                 .email("anita@pccoe.edu")
                 .passwordHash(passwordEncoder.encode("Secret#123"))
                 .role(Role.COE_ADMIN)
-                .coe(coe)
+                .coeId(104L)
                 .isActive(true)
                 .build();
 
@@ -141,5 +142,97 @@ class AuthServiceImplTest {
                 .hasMessage(AuthConstants.INVALID_CREDENTIALS_MSG);
 
         verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    void refreshRotatesTokenAndReturnsNewAccessToken() {
+        AppUser user = AppUser.builder()
+                .userId(1L)
+                .name("Super Admin")
+                .email("superadmin@nps.edu")
+                .role(Role.SUPER_ADMIN)
+                .isActive(true)
+                .build();
+        String rawOld = "old-raw-token";
+        RefreshToken existing = RefreshToken.builder()
+                .tokenId(10L)
+                .user(user)
+                .tokenHash(TokenHashUtil.sha256Hex(rawOld))
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .revoked(false)
+                .build();
+
+        when(refreshTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(rawOld)))
+                .thenReturn(Optional.of(existing));
+
+        AuthService.LoginResult result = authService.refresh(rawOld);
+
+        assertThat(existing.getRevoked()).isTrue();
+        assertThat(result.refreshToken()).isNotEqualTo(rawOld);
+        assertThat(jwtService.isTokenValid(result.response().getAccessToken())).isTrue();
+        verify(refreshTokenRepository, times(2)).save(any(RefreshToken.class));
+    }
+
+    @Test
+    void refreshRevokesAllUserTokensOnReuseDetection() {
+        AppUser user = AppUser.builder().userId(7L).email("u@nps.edu").role(Role.COE_ADMIN).isActive(true).build();
+        String replayed = "replayed-token";
+        RefreshToken revokedToken = RefreshToken.builder()
+                .tokenId(11L)
+                .user(user)
+                .tokenHash(TokenHashUtil.sha256Hex(replayed))
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .revoked(true)
+                .build();
+
+        when(refreshTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(replayed)))
+                .thenReturn(Optional.of(revokedToken));
+
+        assertThatThrownBy(() -> authService.refresh(replayed))
+                .isInstanceOf(InvalidCredentialsException.class)
+                .hasMessage("Refresh token has been revoked");
+
+        verify(refreshTokenRepository).revokeAllActiveByUserId(7L);
+    }
+
+    @Test
+    void logoutRevokesExistingToken() {
+        AppUser user = AppUser.builder().userId(1L).build();
+        String raw = "active-token";
+        RefreshToken active = RefreshToken.builder()
+                .tokenId(12L)
+                .user(user)
+                .tokenHash(TokenHashUtil.sha256Hex(raw))
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .revoked(false)
+                .build();
+
+        when(refreshTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(raw)))
+                .thenReturn(Optional.of(active));
+
+        authService.logout(raw);
+
+        assertThat(active.getRevoked()).isTrue();
+        verify(refreshTokenRepository).save(active);
+    }
+
+    @Test
+    void getCurrentUserReturnsSummary() {
+        AppUser user = AppUser.builder()
+                .userId(2L)
+                .name("Anita Joshi")
+                .email("anita@pccoe.edu")
+                .role(Role.COE_ADMIN)
+                .coeId(104L)
+                .isActive(true)
+                .build();
+
+        when(appUserRepository.findById(2L)).thenReturn(Optional.of(user));
+
+        UserSummaryResponse summary = authService.getCurrentUser(2L);
+
+        assertThat(summary.getUserId()).isEqualTo(2L);
+        assertThat(summary.getRole()).isEqualTo(Role.COE_ADMIN);
+        assertThat(summary.getCoeId()).isEqualTo(104L);
     }
 }

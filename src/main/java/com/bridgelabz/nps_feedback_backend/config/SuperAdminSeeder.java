@@ -53,7 +53,7 @@ public class SuperAdminSeeder implements CommandLineRunner {
                     .email(normalizedEmail)
                     .passwordHash(passwordEncoder.encode(seedProperties.getPassword()))
                     .role(Role.SUPER_ADMIN)
-                    .coe(null)
+                    .coeId(null)
                     .isActive(true)
                     .build();
 

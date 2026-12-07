@@ -2,7 +2,6 @@ package com.bridgelabz.nps_feedback_backend.security;
 
 import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
-import com.bridgelabz.nps_feedback_backend.entity.Coe;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,13 +23,12 @@ class JwtServiceTest {
 
     @Test
     void generatesAndParsesCoeAdminTokenWithCoeId() {
-        Coe coe = Coe.builder().coeId(104L).code("PCCOE").name("PCCOE").build();
         AppUser user = AppUser.builder()
                 .userId(2L)
                 .name("Anita Joshi")
                 .email("anita@pccoe.edu")
                 .role(Role.COE_ADMIN)
-                .coe(coe)
+                .coeId(104L)
                 .isActive(true)
                 .build();
 
@@ -52,7 +50,7 @@ class JwtServiceTest {
                 .name("Super Admin")
                 .email("superadmin@nps.edu")
                 .role(Role.SUPER_ADMIN)
-                .coe(null)
+                .coeId(null)
                 .isActive(true)
                 .build();
 

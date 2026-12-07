@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SecurityConfigTest {
 
-    private final SecurityConfig securityConfig = new SecurityConfig(null);
+    private final SecurityConfig securityConfig = new SecurityConfig(null, new CorsProperties());
 
     @Test
     void passwordEncoderUsesBcryptStrength12() {

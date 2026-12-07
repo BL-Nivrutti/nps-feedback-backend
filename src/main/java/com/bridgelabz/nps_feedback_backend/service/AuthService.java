@@ -2,6 +2,7 @@ package com.bridgelabz.nps_feedback_backend.service;
 
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 
 public interface AuthService {
 
@@ -9,4 +10,10 @@ public interface AuthService {
     }
 
     LoginResult login(LoginRequest request);
+
+    LoginResult refresh(String rawRefreshToken);
+
+    void logout(String rawRefreshToken);
+
+    UserSummaryResponse getCurrentUser(Long userId);
 }

@@ -4,6 +4,9 @@ import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginResponse;
+import com.bridgelabz.nps_feedback_backend.dto.MessageResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
+import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,6 +15,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,7 +28,7 @@ import java.time.Duration;
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
-@Tag(name = "Authentication", description = "Admin login and session endpoints")
+@Tag(name = "Authentication", description = "Admin login, token refresh, logout, and profile endpoints")
 public class AuthController {
 
     private final AuthService authService;
@@ -32,17 +38,44 @@ public class AuthController {
     @Operation(summary = "Admin login", description = "Authenticates SUPER_ADMIN or COE_ADMIN and returns a short-lived JWT access token plus an HttpOnly refresh token cookie.")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthService.LoginResult result = authService.login(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(result.refreshToken(), jwtProperties.getRefreshTokenExpirationMs()).toString())
+                .body(result.response());
+    }
 
-        ResponseCookie refreshCookie = ResponseCookie.from(AuthConstants.REFRESH_TOKEN_COOKIE_NAME, result.refreshToken())
+    @PostMapping("/refresh")
+    @Operation(summary = "Refresh access token", description = "Validates the HttpOnly refresh_token cookie, rotates it, and returns a new JWT access token.")
+    public ResponseEntity<LoginResponse> refresh(
+            @CookieValue(name = AuthConstants.REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken) {
+        AuthService.LoginResult result = authService.refresh(refreshToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(result.refreshToken(), jwtProperties.getRefreshTokenExpirationMs()).toString())
+                .body(result.response());
+    }
+
+    @PostMapping("/logout")
+    @Operation(summary = "Logout admin", description = "Revokes the refresh token in the database and clears the HttpOnly cookie.")
+    public ResponseEntity<MessageResponse> logout(
+            @CookieValue(name = AuthConstants.REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken) {
+        authService.logout(refreshToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", 0L).toString())
+                .body(new MessageResponse("Logged out successfully"));
+    }
+
+    @GetMapping("/me")
+    @Operation(summary = "Get current admin profile", description = "Returns the authenticated admin's name, role, and CoE details.")
+    public ResponseEntity<UserSummaryResponse> me(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok(authService.getCurrentUser(principal.getUserId()));
+    }
+
+    private ResponseCookie buildRefreshCookie(String value, long maxAgeMs) {
+        return ResponseCookie.from(AuthConstants.REFRESH_TOKEN_COOKIE_NAME, value)
                 .httpOnly(true)
                 .secure(jwtProperties.isCookieSecure())
                 .sameSite(jwtProperties.getCookieSameSite())
                 .path(AuthConstants.REFRESH_COOKIE_PATH)
-                .maxAge(Duration.ofMillis(jwtProperties.getRefreshTokenExpirationMs()))
+                .maxAge(Duration.ofMillis(maxAgeMs))
                 .build();
-
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
-                .body(result.response());
     }
 }

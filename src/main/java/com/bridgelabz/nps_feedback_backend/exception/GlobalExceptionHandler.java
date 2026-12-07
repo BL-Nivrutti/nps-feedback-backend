@@ -37,11 +37,12 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, "Validation failed", request.getRequestURI(), fieldErrors);
     }
 
-    @ExceptionHandler(AccessDeniedException.class)
+    @ExceptionHandler({AccessDeniedException.class, ForbiddenAccessException.class})
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(
-            AccessDeniedException ex,
+            RuntimeException ex,
             HttpServletRequest request) {
-        return buildResponse(HttpStatus.FORBIDDEN, "Access denied", request.getRequestURI(), null);
+        String message = ex instanceof ForbiddenAccessException ? ex.getMessage() : "Access denied";
+        return buildResponse(HttpStatus.FORBIDDEN, message, request.getRequestURI(), null);
     }
 
     @ExceptionHandler(Exception.class)

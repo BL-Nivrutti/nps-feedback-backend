@@ -38,7 +38,7 @@ public class JwtService {
     public String generateAccessToken(AppUser user) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtProperties.getAccessTokenExpirationMs());
-        Long coeId = user.getCoe() != null ? user.getCoe().getCoeId() : null;
+        Long coeId = user.getCoeId();
 
         var builder = Jwts.builder()
                 .subject(String.valueOf(user.getUserId()))

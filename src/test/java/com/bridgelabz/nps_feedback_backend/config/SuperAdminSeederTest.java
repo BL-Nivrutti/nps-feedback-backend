@@ -47,7 +47,7 @@ class SuperAdminSeederTest {
         assertThat(saved.getName()).isEqualTo("Super Admin");
         assertThat(saved.getEmail()).isEqualTo("admin@nps.edu");
         assertThat(saved.getRole()).isEqualTo(Role.SUPER_ADMIN);
-        assertThat(saved.getCoe()).isNull();
+        assertThat(saved.getCoeId()).isNull();
         assertThat(saved.getIsActive()).isTrue();
         assertThat(saved.getPasswordHash()).isNotEqualTo("StrongPass#2026");
         assertThat(passwordEncoder.matches("StrongPass#2026", saved.getPasswordHash())).isTrue();

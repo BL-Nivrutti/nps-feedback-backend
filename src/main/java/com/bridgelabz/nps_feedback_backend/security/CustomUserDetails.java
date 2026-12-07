@@ -32,13 +32,12 @@ public class CustomUserDetails implements UserDetails {
     }
 
     public static CustomUserDetails from(AppUser user) {
-        Long userCoeId = user.getCoe() != null ? user.getCoe().getCoeId() : null;
         return new CustomUserDetails(
                 user.getUserId(),
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getRole(),
-                userCoeId,
+                user.getCoeId(),
                 Boolean.TRUE.equals(user.getIsActive())
         );
     }
