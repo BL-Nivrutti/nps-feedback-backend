@@ -1,0 +1,135 @@
+package com.bridgelabz.nps_feedback_backend.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionOptionDto;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionUpdateRequest;
+import com.bridgelabz.nps_feedback_backend.dto.ScaleConfigDto;
+import com.bridgelabz.nps_feedback_backend.enums.OptionRole;
+import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
+import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
+import com.bridgelabz.nps_feedback_backend.exception.GlobalExceptionHandler;
+import com.bridgelabz.nps_feedback_backend.exception.QuestionLockedException;
+import com.bridgelabz.nps_feedback_backend.service.QuestionService;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(QuestionController.class)
+@Import(GlobalExceptionHandler.class)
+class QuestionControllerTest {
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@MockitoBean
+	private QuestionService questionService;
+
+	@Test
+	void getQuestionsByBankReturnsList() throws Exception {
+		QuestionResponse q = sampleNpsQuestion();
+		when(questionService.getQuestionsByBank(1L, null, null, null, false)).thenReturn(List.of(q));
+
+		mockMvc.perform(get("/api/banks/1/questions"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].code").value("Q2_RECOMMEND"))
+			.andExpect(jsonPath("$[0].nps").value(true));
+	}
+
+	@Test
+	void createQuestionReturns201AndLocationHeader() throws Exception {
+		QuestionResponse created = sampleNpsQuestion();
+		when(questionService.createQuestion(eq(1L), any(QuestionCreateRequest.class))).thenReturn(created);
+
+		mockMvc.perform(
+				post("/api/banks/1/questions")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+						{
+						  "code": "Q2_RECOMMEND",
+						  "text": "How likely are you to recommend the STEP session?",
+						  "type": "LINEAR_SCALE",
+						  "nps": true,
+						  "config": {"min": 0, "max": 10, "minLabel": "Definitely will not", "maxLabel": "Definitely will"}
+						}
+						""")
+			)
+			.andExpect(status().isCreated())
+			.andExpect(header().string("Location", "http://localhost/api/questions/10"))
+			.andExpect(jsonPath("$.questionId").value(10));
+	}
+
+	@Test
+	void createQuestionInvalidPerTypeReturns400() throws Exception {
+		when(questionService.createQuestion(eq(1L), any(QuestionCreateRequest.class)))
+			.thenThrow(new BusinessValidationException("MCQ requires at least 2 CHOICE options"));
+
+		mockMvc.perform(
+				post("/api/banks/1/questions")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+						{
+						  "code": "Q_PACE",
+						  "text": "Pace?",
+						  "type": "MCQ",
+						  "options": [{"label": "Only one", "optionRole": "CHOICE", "sortOrder": 1}]
+						}
+						""")
+			)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.status").value(400));
+	}
+
+	@Test
+	void patchLockedQuestionReturns409() throws Exception {
+		when(questionService.updateQuestion(eq(10L), any(QuestionUpdateRequest.class)))
+			.thenThrow(new QuestionLockedException("Question is locked"));
+
+		mockMvc.perform(
+				patch("/api/questions/10")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+						{"type":"PARAGRAPH"}
+						""")
+			)
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.status").value(409));
+	}
+
+	private QuestionResponse sampleNpsQuestion() {
+		Instant now = Instant.parse("2026-12-07T00:00:00Z");
+		return new QuestionResponse(
+			10L,
+			1L,
+			"Q2_RECOMMEND",
+			"How likely are you to recommend the STEP session?",
+			QuestionType.LINEAR_SCALE,
+			new ScaleConfigDto(0, 10, "Definitely will not", "Definitely will"),
+			true,
+			false,
+			false,
+			0L,
+			List.<QuestionOptionDto>of(),
+			1L,
+			1L,
+			now,
+			now
+		);
+	}
+}

@@ -1,0 +1,27 @@
+package com.bridgelabz.nps_feedback_backend.service;
+
+import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionUpdateRequest;
+import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
+import java.util.List;
+
+/**
+ * Business operations for managing questions inside a question bank.
+ */
+public interface QuestionService {
+
+	List<QuestionResponse> getQuestionsByBank(
+		Long bankId,
+		QuestionType type,
+		Boolean nps,
+		String search,
+		boolean includeArchived
+	);
+
+	QuestionResponse getQuestionById(Long questionId);
+
+	QuestionResponse createQuestion(Long bankId, QuestionCreateRequest request);
+
+	QuestionResponse updateQuestion(Long questionId, QuestionUpdateRequest request);
+}
