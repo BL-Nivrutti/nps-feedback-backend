@@ -106,5 +106,24 @@ class QuestionBankRepositoryTest {
 		Question reloadedMcq = questionRepository.findByIdWithOptions(mcqQuestion.getQuestionId()).orElseThrow();
 		assertThat(reloadedMcq.getOptions()).hasSize(2);
 		assertThat(reloadedMcq.getOptions().get(0).getLabel()).isEqualTo("Too slow");
+
+		assertThat(bankRepository.existsDuplicateInScope("semester 3 common bank", null, 3L, null)).isTrue();
+		assertThat(bankRepository.existsDuplicateInScope("semester 3 common bank", null, 3L, sharedBank.getBankId()))
+			.isFalse();
+
+		String isolatedBankName = "Isolated Scope Bank " + System.nanoTime();
+		bankRepository.save(
+			QuestionBank.builder()
+				.name(isolatedBankName)
+				.coeId(1001L)
+				.semesterId(1L)
+				.createdBy(1L)
+				.build()
+		);
+		entityManager.flush();
+		assertThat(bankRepository.existsDuplicateInScope(isolatedBankName, 1001L, 1L, null)).isTrue();
+		assertThat(bankRepository.existsDuplicateInScope(isolatedBankName, 1002L, 1L, null)).isFalse();
+
+		assertThat(questionRepository.countActiveByBankIds(List.of(sharedBank.getBankId()))).hasSize(1);
 	}
 }

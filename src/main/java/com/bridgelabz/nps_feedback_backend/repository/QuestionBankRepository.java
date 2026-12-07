@@ -37,5 +37,17 @@ public interface QuestionBankRepository extends JpaRepository<QuestionBank, Long
 		@Param("includeArchived") boolean includeArchived
 	);
 
-	boolean existsByNameIgnoreCaseAndCoeIdAndSemesterId(String name, Long coeId, Long semesterId);
+	@Query("""
+		SELECT COUNT(b) > 0 FROM QuestionBank b
+		WHERE LOWER(b.name) = LOWER(:name)
+		  AND ((:coeId IS NULL AND b.coeId IS NULL) OR b.coeId = :coeId)
+		  AND ((:semesterId IS NULL AND b.semesterId IS NULL) OR b.semesterId = :semesterId)
+		  AND (:excludeBankId IS NULL OR b.bankId <> :excludeBankId)
+		""")
+	boolean existsDuplicateInScope(
+		@Param("name") String name,
+		@Param("coeId") Long coeId,
+		@Param("semesterId") Long semesterId,
+		@Param("excludeBankId") Long excludeBankId
+	);
 }
