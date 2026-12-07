@@ -1,0 +1,12 @@
+package com.bridgelabz.nps_feedback_backend.service;
+
+import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
+import com.bridgelabz.nps_feedback_backend.dto.LoginResponse;
+
+public interface AuthService {
+
+    record LoginResult(LoginResponse response, String refreshToken) {
+    }
+
+    LoginResult login(LoginRequest request);
+}
