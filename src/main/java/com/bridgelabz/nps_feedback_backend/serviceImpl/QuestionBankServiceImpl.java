@@ -14,6 +14,7 @@ import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUserProvider;
 import com.bridgelabz.nps_feedback_backend.service.QuestionBankService;
+import com.bridgelabz.nps_feedback_backend.service.QuestionUsageLookup;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +36,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 	private final QuestionRepository questionRepository;
 	private final QuestionBankMapper bankMapper;
 	private final CurrentUserProvider currentUserProvider;
+	private final QuestionUsageLookup questionUsageLookup;
 
 	@Override
 	public List<BankResponse> getBanks(Long coeId, Long semesterId, boolean includeArchived) {
@@ -53,8 +55,15 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		}
 
 		Map<Long, Long> countsByBankId = loadQuestionCounts(banks);
+		Map<Long, Long> surveyCountsByBankId = banks.isEmpty()
+			? Collections.emptyMap()
+			: questionUsageLookup.countSurveysUsingBanks(banks.stream().map(QuestionBank::getBankId).toList());
 		return banks.stream()
-			.map(bank -> bankMapper.toResponse(bank, countsByBankId.getOrDefault(bank.getBankId(), 0L)))
+			.map(bank -> bankMapper.toResponse(
+				bank,
+				countsByBankId.getOrDefault(bank.getBankId(), 0L),
+				surveyCountsByBankId.getOrDefault(bank.getBankId(), 0L)
+			))
 			.toList();
 	}
 
@@ -64,7 +73,8 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		QuestionBank bank = findBankOrThrow(bankId);
 		assertCanView(user, bank);
 		long count = questionRepository.countByBankBankIdAndArchivedFalse(bankId);
-		return bankMapper.toResponse(bank, count);
+		long usedInSurveys = questionUsageLookup.countSurveysUsingBank(bankId);
+		return bankMapper.toResponse(bank, count, usedInSurveys);
 	}
 
 	@Override
@@ -85,7 +95,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 			.build();
 
 		QuestionBank saved = bankRepository.save(bank);
-		return bankMapper.toResponse(saved, 0L);
+		return bankMapper.toResponse(saved, 0L, 0L);
 	}
 
 	@Override
@@ -94,6 +104,10 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		CurrentUser user = currentUserProvider.getCurrentUser();
 		QuestionBank bank = findBankOrThrow(bankId);
 		assertCanManageScope(user, bank.getCoeId());
+
+		if (bank.isArchived()) {
+			throw new BusinessValidationException("Cannot update an archived question bank; restore it first");
+		}
 
 		String targetName = bank.getName();
 		if (request.name() != null) {
@@ -118,7 +132,35 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
 		QuestionBank saved = bankRepository.save(bank);
 		long count = questionRepository.countByBankBankIdAndArchivedFalse(bankId);
-		return bankMapper.toResponse(saved, count);
+		long usedInSurveys = questionUsageLookup.countSurveysUsingBank(bankId);
+		return bankMapper.toResponse(saved, count, usedInSurveys);
+	}
+
+	@Override
+	@Transactional
+	public BankResponse archiveBank(Long bankId) {
+		return setBankArchived(bankId, true);
+	}
+
+	@Override
+	@Transactional
+	public BankResponse restoreBank(Long bankId) {
+		return setBankArchived(bankId, false);
+	}
+
+	private BankResponse setBankArchived(Long bankId, boolean archived) {
+		CurrentUser user = currentUserProvider.getCurrentUser();
+		QuestionBank bank = findBankOrThrow(bankId);
+		assertCanManageScope(user, bank.getCoeId());
+
+		if (bank.isArchived() != archived) {
+			bank.setArchived(archived);
+			bank.setUpdatedBy(user.userId());
+			bank = bankRepository.save(bank);
+		}
+		long count = questionRepository.countByBankBankIdAndArchivedFalse(bankId);
+		long usedInSurveys = questionUsageLookup.countSurveysUsingBank(bankId);
+		return bankMapper.toResponse(bank, count, usedInSurveys);
 	}
 
 	private QuestionBank findBankOrThrow(Long bankId) {

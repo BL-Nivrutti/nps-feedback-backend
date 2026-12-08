@@ -19,9 +19,21 @@ public interface QuestionService {
 		boolean includeArchived
 	);
 
+	List<QuestionResponse> searchQuestions(
+		Long bankId,
+		QuestionType type,
+		Boolean nps,
+		String search,
+		boolean includeArchived
+	);
+
 	QuestionResponse getQuestionById(Long questionId);
 
 	QuestionResponse createQuestion(Long bankId, QuestionCreateRequest request);
 
 	QuestionResponse updateQuestion(Long questionId, QuestionUpdateRequest request);
+
+	QuestionResponse archiveQuestion(Long questionId);
+
+	QuestionResponse restoreQuestion(Long questionId);
 }

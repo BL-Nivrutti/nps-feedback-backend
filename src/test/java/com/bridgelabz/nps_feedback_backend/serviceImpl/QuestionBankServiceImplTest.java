@@ -21,8 +21,10 @@ import com.bridgelabz.nps_feedback_backend.repository.QuestionBankRepository;
 import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUserProvider;
+import com.bridgelabz.nps_feedback_backend.service.QuestionUsageLookup;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,9 @@ class QuestionBankServiceImplTest {
 	@Mock
 	private CurrentUserProvider currentUserProvider;
 
+	@Mock
+	private QuestionUsageLookup questionUsageLookup;
+
 	private QuestionBankServiceImpl service;
 
 	private static final CurrentUser SUPER_ADMIN =
@@ -55,7 +60,8 @@ class QuestionBankServiceImplTest {
 			bankRepository,
 			questionRepository,
 			new QuestionBankMapper(),
-			currentUserProvider
+			currentUserProvider,
+			questionUsageLookup
 		);
 	}
 
@@ -67,12 +73,16 @@ class QuestionBankServiceImplTest {
 		when(bankRepository.findAllFiltered(null, null, false)).thenReturn(List.of(b1, b2));
 		when(questionRepository.countActiveByBankIds(List.of(1L, 2L)))
 			.thenReturn(List.<Object[]>of(new Object[] { 1L, 8L }, new Object[] { 2L, 3L }));
+		when(questionUsageLookup.countSurveysUsingBanks(List.of(1L, 2L)))
+			.thenReturn(Map.of(1L, 2L, 2L, 1L));
 
 		List<BankResponse> result = service.getBanks(null, null, false);
 
 		assertThat(result).hasSize(2);
 		assertThat(result.get(0).questionCount()).isEqualTo(8L);
+		assertThat(result.get(0).usedInSurveys()).isEqualTo(2L);
 		assertThat(result.get(1).questionCount()).isEqualTo(3L);
+		assertThat(result.get(1).usedInSurveys()).isEqualTo(1L);
 	}
 
 	@Test
@@ -170,6 +180,24 @@ class QuestionBankServiceImplTest {
 		when(bankRepository.findById(1L)).thenReturn(Optional.of(bank(1L, "Shared", null, 3L)));
 		assertThatThrownBy(() -> service.updateBank(1L, new BankUpdateRequest("   ", null)))
 			.isInstanceOf(BusinessValidationException.class);
+	}
+
+	@Test
+	void archiveAndRestoreBankWorkAndBlockArchivedUpdates() {
+		when(currentUserProvider.getCurrentUser()).thenReturn(COE_10_ADMIN);
+		QuestionBank bank = bank(2L, "PCCOE Bank", 10L, 3L);
+		when(bankRepository.findById(2L)).thenReturn(Optional.of(bank));
+		when(bankRepository.save(any(QuestionBank.class))).thenAnswer(inv -> inv.getArgument(0));
+		when(questionRepository.countByBankBankIdAndArchivedFalse(2L)).thenReturn(3L);
+
+		BankResponse archived = service.archiveBank(2L);
+		assertThat(archived.archived()).isTrue();
+
+		assertThatThrownBy(() -> service.updateBank(2L, new BankUpdateRequest("Rename", null)))
+			.isInstanceOf(BusinessValidationException.class);
+
+		BankResponse restored = service.restoreBank(2L);
+		assertThat(restored.archived()).isFalse();
 	}
 
 	private QuestionBank bank(Long id, String name, Long coeId, Long semesterId) {

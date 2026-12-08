@@ -13,9 +13,11 @@ import com.bridgelabz.nps_feedback_backend.dto.ScaleConfigDto;
 import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionConfig;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionOption;
 import com.bridgelabz.nps_feedback_backend.enums.OptionRole;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.enums.UserRole;
+import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.DuplicateResourceException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenActionException;
 import com.bridgelabz.nps_feedback_backend.exception.QuestionLockedException;
@@ -30,6 +32,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -138,13 +141,74 @@ class QuestionServiceImplTest {
 		when(questionRepository.findByBankFiltered(1L, QuestionType.LINEAR_SCALE, true, "recommend", false))
 			.thenReturn(List.of(q));
 		when(questionUsageLookup.countFormsUsingQuestions(List.of(10L))).thenReturn(Map.of(10L, 3L));
-		when(questionUsageLookup.isQuestionLockedByReleasedWave(10L)).thenReturn(true);
+		when(questionUsageLookup.findLockedQuestionIds(List.of(10L))).thenReturn(Set.of(10L));
 
 		List<QuestionResponse> responses = service.getQuestionsByBank(1L, QuestionType.LINEAR_SCALE, true, " recommend ", false);
 
 		assertThat(responses).hasSize(1);
 		assertThat(responses.get(0).inForms()).isEqualTo(3L);
 		assertThat(responses.get(0).locked()).isTrue();
+	}
+
+	@Test
+	void searchQuestionsAcrossBanksEnforcesCoeScopeAndEscapesWildcards() {
+		QuestionBank bank = bank(1L, null);
+		Question q = Question.builder()
+			.questionId(10L)
+			.bank(bank)
+			.code("Q_EMAIL")
+			.text("Email")
+			.type(QuestionType.EMAIL)
+			.nps(false)
+			.createdBy(1L)
+			.updatedBy(1L)
+			.build();
+
+		when(currentUserProvider.getCurrentUser()).thenReturn(COE_10_ADMIN);
+		when(questionRepository.searchVisibleQuestions(false, 10L, null, QuestionType.EMAIL, null, "Q!_EMAIL", false))
+			.thenReturn(List.of(q));
+		when(questionUsageLookup.countFormsUsingQuestions(List.of(10L))).thenReturn(Map.of(10L, 1L));
+		when(questionUsageLookup.findLockedQuestionIds(List.of(10L))).thenReturn(Set.of());
+
+		List<QuestionResponse> result = service.searchQuestions(null, QuestionType.EMAIL, null, "Q_EMAIL", false);
+
+		assertThat(result).hasSize(1);
+		assertThat(result.get(0).inForms()).isEqualTo(1L);
+		assertThat(result.get(0).locked()).isFalse();
+	}
+
+	@Test
+	void archiveLockedQuestionSucceedsAndBlocksUpdatesUntilRestored() {
+		QuestionBank bank = bank(1L, 10L);
+		Question existing = Question.builder()
+			.questionId(10L)
+			.bank(bank)
+			.code("Q_RECOMMEND")
+			.text("Recommend?")
+			.type(QuestionType.LINEAR_SCALE)
+			.nps(true)
+			.config(QuestionConfig.builder().min(0).max(10).minLabel("No").maxLabel("Yes").build())
+			.createdBy(2L)
+			.updatedBy(2L)
+			.build();
+
+		when(currentUserProvider.getCurrentUser()).thenReturn(COE_10_ADMIN);
+		when(questionRepository.findByIdWithOptions(10L)).thenReturn(Optional.of(existing));
+		when(questionUsageLookup.isQuestionLockedByReleasedWave(10L)).thenReturn(true);
+		when(questionUsageLookup.countFormsUsingQuestion(10L)).thenReturn(2L);
+		when(questionRepository.save(any(Question.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		QuestionResponse archived = service.archiveQuestion(10L);
+		assertThat(archived.archived()).isTrue();
+		assertThat(archived.locked()).isTrue();
+
+		assertThatThrownBy(() -> service.updateQuestion(
+			10L,
+			new QuestionUpdateRequest(null, "Reworded", null, null, null, null)
+		)).isInstanceOf(BusinessValidationException.class);
+
+		QuestionResponse restored = service.restoreQuestion(10L);
+		assertThat(restored.archived()).isFalse();
 	}
 
 	@Test
@@ -207,6 +271,67 @@ class QuestionServiceImplTest {
 		);
 		assertThat(updated.config().min()).isEqualTo(1);
 		assertThat(updated.config().minLabel()).isEqualTo("Low");
+	}
+
+	@Test
+	void updateUnlockedQuestionCanSwitchIncompatibleAndCompatibleTypes() {
+		QuestionBank bank = bank(1L, 10L);
+		Question scaleQuestion = Question.builder()
+			.questionId(10L)
+			.bank(bank)
+			.code("Q_RECOMMEND")
+			.text("Recommend?")
+			.type(QuestionType.LINEAR_SCALE)
+			.nps(true)
+			.config(QuestionConfig.builder().min(0).max(10).minLabel("No").maxLabel("Yes").build())
+			.createdBy(2L)
+			.updatedBy(2L)
+			.build();
+
+		when(currentUserProvider.getCurrentUser()).thenReturn(COE_10_ADMIN);
+		when(questionRepository.findByIdWithOptions(10L)).thenReturn(Optional.of(scaleQuestion));
+		when(questionUsageLookup.isQuestionLockedByReleasedWave(10L)).thenReturn(false);
+		when(questionRepository.save(any(Question.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		QuestionResponse switchedToParagraph = service.updateQuestion(
+			10L,
+			new QuestionUpdateRequest(null, null, QuestionType.PARAGRAPH, null, null, null)
+		);
+		assertThat(switchedToParagraph.type()).isEqualTo(QuestionType.PARAGRAPH);
+		assertThat(switchedToParagraph.nps()).isFalse();
+		assertThat(switchedToParagraph.config()).isNull();
+
+		Question mcqQuestion = Question.builder()
+			.questionId(11L)
+			.bank(bank)
+			.code("Q_PACE")
+			.text("Pace?")
+			.type(QuestionType.MCQ)
+			.createdBy(2L)
+			.updatedBy(2L)
+			.build();
+		mcqQuestion.replaceOptions(
+			List.of(
+				QuestionOption.builder().label("Slow").optionRole(OptionRole.CHOICE).sortOrder(1).build(),
+				QuestionOption.builder().label("Fast").optionRole(OptionRole.CHOICE).sortOrder(2).build()
+			)
+		);
+
+		when(questionRepository.findByIdWithOptions(11L)).thenReturn(Optional.of(mcqQuestion));
+
+		QuestionResponse switchedToDropdown = service.updateQuestion(
+			11L,
+			new QuestionUpdateRequest(null, null, QuestionType.DROPDOWN, null, null, null)
+		);
+		assertThat(switchedToDropdown.type()).isEqualTo(QuestionType.DROPDOWN);
+		assertThat(switchedToDropdown.options()).hasSize(2);
+
+		QuestionResponse switchedToEmail = service.updateQuestion(
+			11L,
+			new QuestionUpdateRequest(null, null, QuestionType.EMAIL, null, null, null)
+		);
+		assertThat(switchedToEmail.type()).isEqualTo(QuestionType.EMAIL);
+		assertThat(switchedToEmail.options()).isEmpty();
 	}
 
 	private QuestionBank bank(Long id, Long coeId) {

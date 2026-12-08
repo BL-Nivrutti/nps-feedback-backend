@@ -101,4 +101,18 @@ class QuestionValidatorTest {
 		assertThatThrownBy(() -> validator.validateAndNormalize(QuestionType.GRID, null, false, missingSecondCol))
 			.isInstanceOf(BusinessValidationException.class);
 	}
+
+	@Test
+	void normalizeOptionsAutoAssignsSortOrderPerRoleWhenOmitted() {
+		List<QuestionOptionDto> normalized = validator.normalizeOptions(
+			List.of(
+				new QuestionOptionDto(null, "Row A", null, OptionRole.GRID_ROW, null),
+				new QuestionOptionDto(null, "Row B", null, OptionRole.GRID_ROW, null),
+				new QuestionOptionDto(null, "Yes", "YES", OptionRole.GRID_COLUMN, null),
+				new QuestionOptionDto(null, "No", "NO", OptionRole.GRID_COLUMN, null)
+			)
+		);
+
+		assertThat(normalized).extracting(QuestionOptionDto::sortOrder).containsExactly(1, 2, 1, 2);
+	}
 }

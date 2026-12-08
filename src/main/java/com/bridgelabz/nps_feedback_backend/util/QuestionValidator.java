@@ -8,9 +8,11 @@ import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.exception.ApiErrorResponse.FieldErrorDetail;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -22,6 +24,32 @@ import org.springframework.stereotype.Component;
 public class QuestionValidator {
 
 	private static final Pattern CODE_PATTERN = Pattern.compile(QuestionBankConstants.QUESTION_CODE_PATTERN);
+
+	/**
+	 * Assigns sequential {@code sortOrder} (1..N per {@link OptionRole}) when omitted by the caller.
+	 */
+	public List<QuestionOptionDto> normalizeOptions(List<QuestionOptionDto> options) {
+		if (options == null || options.isEmpty()) {
+			return List.of();
+		}
+		Map<OptionRole, Integer> nextOrderByRole = new EnumMap<>(OptionRole.class);
+		List<QuestionOptionDto> normalized = new ArrayList<>(options.size());
+		for (QuestionOptionDto opt : options) {
+			int nextOrder = nextOrderByRole.getOrDefault(opt.optionRole(), 1);
+			int assignedOrder = opt.sortOrder() != null ? opt.sortOrder() : nextOrder;
+			nextOrderByRole.put(opt.optionRole(), Math.max(nextOrder, assignedOrder) + 1);
+			normalized.add(
+				new QuestionOptionDto(
+					opt.optionId(),
+					opt.label().trim(),
+					opt.value() != null ? opt.value().trim() : null,
+					opt.optionRole(),
+					assignedOrder
+				)
+			);
+		}
+		return normalized;
+	}
 
 	public String normalizeAndValidateCode(String rawCode) {
 		if (rawCode == null || rawCode.isBlank()) {
@@ -52,7 +80,7 @@ public class QuestionValidator {
 		List<QuestionOptionDto> options
 	) {
 		List<FieldErrorDetail> errors = new ArrayList<>();
-		List<QuestionOptionDto> safeOptions = options == null ? List.of() : options;
+		List<QuestionOptionDto> safeOptions = normalizeOptions(options);
 
 		if (nps && type != QuestionType.LINEAR_SCALE) {
 			errors.add(new FieldErrorDetail("nps", "Only LINEAR_SCALE questions can be marked as NPS"));

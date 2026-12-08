@@ -14,6 +14,7 @@ public record BankResponse(
 	Long updatedBy,
 	boolean archived,
 	long questionCount,
+	long usedInSurveys,
 	Instant createdAt,
 	Instant updatedAt
 ) {

@@ -125,5 +125,16 @@ class QuestionBankRepositoryTest {
 		assertThat(bankRepository.existsDuplicateInScope(isolatedBankName, 1002L, 1L, null)).isFalse();
 
 		assertThat(questionRepository.countActiveByBankIds(List.of(sharedBank.getBankId()))).hasSize(1);
+
+		List<Question> visibleForCoe10 = questionRepository.searchVisibleQuestions(
+			false,
+			10L,
+			null,
+			null,
+			null,
+			"Q!_PACE",
+			false
+		);
+		assertThat(visibleForCoe10).extracting(Question::getCode).containsExactly("Q_PACE");
 	}
 }

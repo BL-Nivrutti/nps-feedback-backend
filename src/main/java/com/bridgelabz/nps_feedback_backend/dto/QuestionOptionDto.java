@@ -22,7 +22,6 @@ public record QuestionOptionDto(
 	@NotNull(message = "Option role is required")
 	OptionRole optionRole,
 
-	@NotNull(message = "Sort order is required")
 	@Min(value = 0, message = "Sort order must be 0 or greater")
 	Integer sortOrder
 ) {

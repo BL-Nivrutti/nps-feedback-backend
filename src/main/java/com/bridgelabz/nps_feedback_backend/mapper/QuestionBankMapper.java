@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class QuestionBankMapper {
 
-	public BankResponse toResponse(QuestionBank bank, long questionCount) {
+	public BankResponse toResponse(QuestionBank bank, long questionCount, long usedInSurveys) {
 		return new BankResponse(
 			bank.getBankId(),
 			bank.getName(),
@@ -20,6 +20,7 @@ public class QuestionBankMapper {
 			bank.getUpdatedBy(),
 			bank.isArchived(),
 			questionCount,
+			usedInSurveys,
 			bank.getCreatedAt(),
 			bank.getUpdatedAt()
 		);

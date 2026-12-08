@@ -43,7 +43,7 @@ class QuestionControllerTest {
 
 	@Test
 	void getQuestionsByBankReturnsList() throws Exception {
-		QuestionResponse q = sampleNpsQuestion();
+		QuestionResponse q = sampleNpsQuestion(false);
 		when(questionService.getQuestionsByBank(1L, null, null, null, false)).thenReturn(List.of(q));
 
 		mockMvc.perform(get("/api/banks/1/questions"))
@@ -53,8 +53,19 @@ class QuestionControllerTest {
 	}
 
 	@Test
+	void searchQuestionsAcrossBanksReturnsFilteredList() throws Exception {
+		QuestionResponse q = sampleNpsQuestion(false);
+		when(questionService.searchQuestions(null, QuestionType.LINEAR_SCALE, true, "recommend", false))
+			.thenReturn(List.of(q));
+
+		mockMvc.perform(get("/api/questions?type=LINEAR_SCALE&nps=true&search=recommend"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].code").value("Q2_RECOMMEND"));
+	}
+
+	@Test
 	void createQuestionReturns201AndLocationHeader() throws Exception {
-		QuestionResponse created = sampleNpsQuestion();
+		QuestionResponse created = sampleNpsQuestion(false);
 		when(questionService.createQuestion(eq(1L), any(QuestionCreateRequest.class))).thenReturn(created);
 
 		mockMvc.perform(
@@ -112,7 +123,21 @@ class QuestionControllerTest {
 			.andExpect(jsonPath("$.status").value(409));
 	}
 
-	private QuestionResponse sampleNpsQuestion() {
+	@Test
+	void archiveAndRestoreQuestionReturn200() throws Exception {
+		when(questionService.archiveQuestion(10L)).thenReturn(sampleNpsQuestion(true));
+		when(questionService.restoreQuestion(10L)).thenReturn(sampleNpsQuestion(false));
+
+		mockMvc.perform(patch("/api/questions/10/archive"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.archived").value(true));
+
+		mockMvc.perform(patch("/api/questions/10/restore"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.archived").value(false));
+	}
+
+	private QuestionResponse sampleNpsQuestion(boolean archived) {
 		Instant now = Instant.parse("2026-12-07T00:00:00Z");
 		return new QuestionResponse(
 			10L,
@@ -122,7 +147,7 @@ class QuestionControllerTest {
 			QuestionType.LINEAR_SCALE,
 			new ScaleConfigDto(0, 10, "Definitely will not", "Definitely will"),
 			true,
-			false,
+			archived,
 			false,
 			0L,
 			List.<QuestionOptionDto>of(),

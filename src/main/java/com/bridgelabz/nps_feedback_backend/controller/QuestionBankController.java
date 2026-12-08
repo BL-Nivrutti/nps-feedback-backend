@@ -76,4 +76,16 @@ public class QuestionBankController {
 	) {
 		return ResponseEntity.ok(bankService.updateBank(bankId, request));
 	}
+
+	@PatchMapping("/{bankId}/archive")
+	@Operation(summary = "Archive a question bank (soft delete)")
+	public ResponseEntity<BankResponse> archiveBank(@PathVariable Long bankId) {
+		return ResponseEntity.ok(bankService.archiveBank(bankId));
+	}
+
+	@PatchMapping("/{bankId}/restore")
+	@Operation(summary = "Restore an archived question bank")
+	public ResponseEntity<BankResponse> restoreBank(@PathVariable Long bankId) {
+		return ResponseEntity.ok(bankService.restoreBank(bankId));
+	}
 }

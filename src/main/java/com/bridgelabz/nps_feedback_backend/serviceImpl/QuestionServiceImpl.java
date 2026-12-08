@@ -25,12 +25,13 @@ import com.bridgelabz.nps_feedback_backend.util.QuestionValidator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Implementation of {@link QuestionService} handling question persistence, validation, and scope checks.
+ * Implementation of {@link QuestionService} handling question persistence, search, lock rules, and archiving.
  */
 @Service
 @RequiredArgsConstructor
@@ -56,25 +57,40 @@ public class QuestionServiceImpl implements QuestionService {
 		QuestionBank bank = findBankOrThrow(bankId);
 		assertCanViewBank(user, bank);
 
-		String normalizedSearch = search != null && !search.isBlank() ? search.trim() : null;
 		List<Question> questions = questionRepository.findByBankFiltered(
 			bankId,
 			type,
 			nps,
-			normalizedSearch,
+			normalizeLikeSearch(search),
 			includeArchived
 		);
+		return mapQuestionResponses(questions);
+	}
 
-		List<Long> questionIds = questions.stream().map(Question::getQuestionId).toList();
-		Map<Long, Long> inFormsByQuestionId = questionUsageLookup.countFormsUsingQuestions(questionIds);
+	@Override
+	public List<QuestionResponse> searchQuestions(
+		Long bankId,
+		QuestionType type,
+		Boolean nps,
+		String search,
+		boolean includeArchived
+	) {
+		CurrentUser user = currentUserProvider.getCurrentUser();
+		if (bankId != null) {
+			QuestionBank bank = findBankOrThrow(bankId);
+			assertCanViewBank(user, bank);
+		}
 
-		return questions.stream()
-			.map(q -> questionMapper.toResponse(
-				q,
-				inFormsByQuestionId.getOrDefault(q.getQuestionId(), 0L),
-				questionUsageLookup.isQuestionLockedByReleasedWave(q.getQuestionId())
-			))
-			.toList();
+		List<Question> questions = questionRepository.searchVisibleQuestions(
+			user.isSuperAdmin(),
+			user.coeId(),
+			bankId,
+			type,
+			nps,
+			normalizeLikeSearch(search),
+			includeArchived
+		);
+		return mapQuestionResponses(questions);
 	}
 
 	@Override
@@ -105,11 +121,12 @@ public class QuestionServiceImpl implements QuestionService {
 
 		String text = request.text().trim();
 		boolean isNps = Boolean.TRUE.equals(request.nps());
+		List<QuestionOptionDto> normalizedOptions = questionValidator.normalizeOptions(request.options());
 		ScaleConfigDto validatedConfig = questionValidator.validateAndNormalize(
 			request.type(),
 			request.config(),
 			isNps,
-			request.options()
+			normalizedOptions
 		);
 
 		Question question = Question.builder()
@@ -123,8 +140,8 @@ public class QuestionServiceImpl implements QuestionService {
 			.updatedBy(user.userId())
 			.build();
 
-		if (request.options() != null && !request.options().isEmpty()) {
-			List<QuestionOption> optionEntities = request.options().stream()
+		if (!normalizedOptions.isEmpty()) {
+			List<QuestionOption> optionEntities = normalizedOptions.stream()
 				.map(questionMapper::toOptionEntity)
 				.toList();
 			question.replaceOptions(optionEntities);
@@ -141,6 +158,10 @@ public class QuestionServiceImpl implements QuestionService {
 		Question question = findQuestionOrThrow(questionId);
 		QuestionBank bank = question.getBank();
 		assertCanManageBank(user, bank);
+
+		if (question.isArchived()) {
+			throw new BusinessValidationException("Cannot update an archived question; restore it first");
+		}
 
 		boolean locked = questionUsageLookup.isQuestionLockedByReleasedWave(questionId);
 		if (locked) {
@@ -170,14 +191,35 @@ public class QuestionServiceImpl implements QuestionService {
 			}
 		}
 
-		QuestionType targetType = request.type() != null ? request.type() : question.getType();
-		boolean targetNps = request.nps() != null ? request.nps() : question.isNps();
-		ScaleConfigDto targetConfig = request.config() != null
-			? request.config()
-			: questionMapper.toScaleConfigDto(question.getConfig());
-		List<QuestionOptionDto> targetOptions = request.options() != null
-			? request.options()
-			: question.getOptions().stream().map(questionMapper::toOptionDto).toList();
+		QuestionType existingType = question.getType();
+		QuestionType targetType = request.type() != null ? request.type() : existingType;
+		boolean typeChanged = targetType != existingType;
+
+		// When switching to an incompatible type without explicit config/options, drop stale fields from the old type.
+		boolean targetNps = request.nps() != null
+			? request.nps()
+			: (typeChanged && targetType != QuestionType.LINEAR_SCALE ? false : question.isNps());
+
+		ScaleConfigDto targetConfig;
+		if (request.config() != null) {
+			targetConfig = request.config();
+		} else if (typeChanged && targetType != QuestionType.LINEAR_SCALE) {
+			targetConfig = null;
+		} else {
+			targetConfig = questionMapper.toScaleConfigDto(question.getConfig());
+		}
+
+		boolean replaceOptions = request.options() != null
+			|| (typeChanged && !sharesOptionSchema(existingType, targetType));
+
+		List<QuestionOptionDto> targetOptions;
+		if (request.options() != null) {
+			targetOptions = questionValidator.normalizeOptions(request.options());
+		} else if (typeChanged && !sharesOptionSchema(existingType, targetType)) {
+			targetOptions = List.of();
+		} else {
+			targetOptions = question.getOptions().stream().map(questionMapper::toOptionDto).toList();
+		}
 
 		ScaleConfigDto validatedConfig = questionValidator.validateAndNormalize(
 			targetType,
@@ -193,8 +235,8 @@ public class QuestionServiceImpl implements QuestionService {
 		question.setConfig(questionMapper.toEntityConfig(validatedConfig));
 		question.setUpdatedBy(user.userId());
 
-		if (request.options() != null) {
-			List<QuestionOption> updatedOptions = request.options().stream()
+		if (replaceOptions) {
+			List<QuestionOption> updatedOptions = targetOptions.stream()
 				.map(questionMapper::toOptionEntity)
 				.toList();
 			question.replaceOptions(updatedOptions);
@@ -203,6 +245,60 @@ public class QuestionServiceImpl implements QuestionService {
 		Question saved = questionRepository.save(question);
 		long inForms = questionUsageLookup.countFormsUsingQuestion(questionId);
 		return questionMapper.toResponse(saved, inForms, locked);
+	}
+
+	@Override
+	@Transactional
+	public QuestionResponse archiveQuestion(Long questionId) {
+		return setQuestionArchived(questionId, true);
+	}
+
+	@Override
+	@Transactional
+	public QuestionResponse restoreQuestion(Long questionId) {
+		return setQuestionArchived(questionId, false);
+	}
+
+	private QuestionResponse setQuestionArchived(Long questionId, boolean archived) {
+		CurrentUser user = currentUserProvider.getCurrentUser();
+		Question question = findQuestionOrThrow(questionId);
+		assertCanManageBank(user, question.getBank());
+
+		if (question.isArchived() != archived) {
+			question.setArchived(archived);
+			question.setUpdatedBy(user.userId());
+			question = questionRepository.save(question);
+		}
+		long inForms = questionUsageLookup.countFormsUsingQuestion(questionId);
+		boolean locked = questionUsageLookup.isQuestionLockedByReleasedWave(questionId);
+		return questionMapper.toResponse(question, inForms, locked);
+	}
+
+	private List<QuestionResponse> mapQuestionResponses(List<Question> questions) {
+		if (questions.isEmpty()) {
+			return List.of();
+		}
+		List<Long> questionIds = questions.stream().map(Question::getQuestionId).toList();
+		Map<Long, Long> inFormsByQuestionId = questionUsageLookup.countFormsUsingQuestions(questionIds);
+		Set<Long> lockedQuestionIds = questionUsageLookup.findLockedQuestionIds(questionIds);
+
+		return questions.stream()
+			.map(q -> questionMapper.toResponse(
+				q,
+				inFormsByQuestionId.getOrDefault(q.getQuestionId(), 0L),
+				lockedQuestionIds.contains(q.getQuestionId())
+			))
+			.toList();
+	}
+
+	private String normalizeLikeSearch(String rawSearch) {
+		if (rawSearch == null || rawSearch.isBlank()) {
+			return null;
+		}
+		return rawSearch.trim()
+			.replace("!", "!!")
+			.replace("%", "!%")
+			.replace("_", "!_");
 	}
 
 	private void assertNoLockedFieldChanges(Question existing, QuestionUpdateRequest request) {
@@ -217,7 +313,8 @@ public class QuestionServiceImpl implements QuestionService {
 		}
 		if (request.config() != null) {
 			ScaleConfigDto currentConfig = questionMapper.toScaleConfigDto(existing.getConfig());
-			if (!Objects.equals(request.config(), currentConfig)) {
+			ScaleConfigDto normalizedIncoming = normalizeScaleConfig(request.config());
+			if (!Objects.equals(normalizedIncoming, currentConfig)) {
 				throw new QuestionLockedException("Cannot change scale configuration after a wave has been released");
 			}
 		}
@@ -225,10 +322,28 @@ public class QuestionServiceImpl implements QuestionService {
 			List<QuestionOptionDto> currentOptions = existing.getOptions().stream()
 				.map(questionMapper::toOptionDto)
 				.toList();
-			if (!optionsMatch(currentOptions, request.options())) {
+			List<QuestionOptionDto> normalizedIncoming = questionValidator.normalizeOptions(request.options());
+			if (!optionsMatch(currentOptions, normalizedIncoming)) {
 				throw new QuestionLockedException("Cannot change question options after a wave has been released");
 			}
 		}
+	}
+
+	private boolean sharesOptionSchema(QuestionType from, QuestionType to) {
+		return isChoiceType(from) && isChoiceType(to);
+	}
+
+	private boolean isChoiceType(QuestionType type) {
+		return type == QuestionType.MCQ || type == QuestionType.CHECKBOX || type == QuestionType.DROPDOWN;
+	}
+
+	private ScaleConfigDto normalizeScaleConfig(ScaleConfigDto cfg) {
+		return new ScaleConfigDto(
+			cfg.min(),
+			cfg.max(),
+			cfg.minLabel() != null ? cfg.minLabel().trim() : null,
+			cfg.maxLabel() != null ? cfg.maxLabel().trim() : null
+		);
 	}
 
 	private boolean optionsMatch(List<QuestionOptionDto> current, List<QuestionOptionDto> incoming) {

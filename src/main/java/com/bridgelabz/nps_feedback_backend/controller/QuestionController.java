@@ -24,14 +24,31 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 /**
- * REST endpoints for managing questions within banks ({@code QB-BE-03}, {@code QB-BE-04}).
+ * REST endpoints for managing, searching, and archiving questions ({@code QB-BE-03} to {@code QB-BE-06}).
  */
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "Questions", description = "Add, list, search, and update questions inside a question bank")
+@Tag(name = "Questions", description = "Add, search, update, and archive questions inside question banks")
 public class QuestionController {
 
 	private final QuestionService questionService;
+
+	@GetMapping(QuestionBankConstants.QUESTIONS_BASE_PATH)
+	@Operation(
+		summary = "Search questions across visible banks",
+		description = "Searches all banks visible to the admin; supports filtering by bankId, type, NPS flag, search text, and archived status."
+	)
+	public ResponseEntity<List<QuestionResponse>> searchQuestions(
+		@Parameter(description = "Optional bank ID filter") @RequestParam(required = false) Long bankId,
+		@Parameter(description = "Optional question type filter") @RequestParam(required = false) QuestionType type,
+		@Parameter(description = "Optional NPS flag filter") @RequestParam(required = false) Boolean nps,
+		@Parameter(description = "Optional case-insensitive text/code search")
+		@RequestParam(required = false) String search,
+		@Parameter(description = "Include archived questions (default false)")
+		@RequestParam(defaultValue = "false") boolean includeArchived
+	) {
+		return ResponseEntity.ok(questionService.searchQuestions(bankId, type, nps, search, includeArchived));
+	}
 
 	@GetMapping(QuestionBankConstants.BANKS_BASE_PATH + "/{bankId}/questions")
 	@Operation(
@@ -83,5 +100,20 @@ public class QuestionController {
 		@Valid @RequestBody QuestionUpdateRequest request
 	) {
 		return ResponseEntity.ok(questionService.updateQuestion(questionId, request));
+	}
+
+	@PatchMapping(QuestionBankConstants.QUESTIONS_BASE_PATH + "/{questionId}/archive")
+	@Operation(
+		summary = "Archive a question (soft delete)",
+		description = "Questions cannot be hard-deleted; archiving hides them from active lists while keeping historical form mappings intact."
+	)
+	public ResponseEntity<QuestionResponse> archiveQuestion(@PathVariable Long questionId) {
+		return ResponseEntity.ok(questionService.archiveQuestion(questionId));
+	}
+
+	@PatchMapping(QuestionBankConstants.QUESTIONS_BASE_PATH + "/{questionId}/restore")
+	@Operation(summary = "Restore an archived question")
+	public ResponseEntity<QuestionResponse> restoreQuestion(@PathVariable Long questionId) {
+		return ResponseEntity.ok(questionService.restoreQuestion(questionId));
 	}
 }

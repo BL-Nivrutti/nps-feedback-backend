@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.bridgelabz.nps_feedback_backend.config.LocalCorsConfig;
 import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
@@ -29,7 +30,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(QuestionBankController.class)
-@Import(GlobalExceptionHandler.class)
+@Import({ GlobalExceptionHandler.class, LocalCorsConfig.class })
 class QuestionBankControllerTest {
 
 	@Autowired
@@ -39,15 +40,17 @@ class QuestionBankControllerTest {
 	private QuestionBankService bankService;
 
 	@Test
-	void getBanksReturnsList() throws Exception {
+	void getBanksReturnsListAndCorsHeader() throws Exception {
 		BankResponse bank = sampleBank(1L, "Semester 3 Common", null, 3L, 8L);
 		when(bankService.getBanks(null, null, false)).thenReturn(List.of(bank));
 
-		mockMvc.perform(get("/api/banks"))
+		mockMvc.perform(get("/api/banks").header("Origin", "http://localhost:5173"))
 			.andExpect(status().isOk())
+			.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
 			.andExpect(jsonPath("$[0].bankId").value(1))
 			.andExpect(jsonPath("$[0].name").value("Semester 3 Common"))
-			.andExpect(jsonPath("$[0].questionCount").value(8));
+			.andExpect(jsonPath("$[0].questionCount").value(8))
+			.andExpect(jsonPath("$[0].usedInSurveys").value(0));
 	}
 
 	@Test
@@ -138,8 +141,25 @@ class QuestionBankControllerTest {
 			.andExpect(jsonPath("$.name").value("Updated Bank"));
 	}
 
+	@Test
+	void archiveAndRestoreBankReturn200() throws Exception {
+		Instant now = Instant.parse("2026-12-05T00:00:00Z");
+		BankResponse archived = new BankResponse(1L, "Bank", 10L, 3L, 1L, 1L, true, 0L, 0L, now, now);
+		BankResponse restored = new BankResponse(1L, "Bank", 10L, 3L, 1L, 1L, false, 0L, 0L, now, now);
+		when(bankService.archiveBank(1L)).thenReturn(archived);
+		when(bankService.restoreBank(1L)).thenReturn(restored);
+
+		mockMvc.perform(patch("/api/banks/1/archive"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.archived").value(true));
+
+		mockMvc.perform(patch("/api/banks/1/restore"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.archived").value(false));
+	}
+
 	private BankResponse sampleBank(Long id, String name, Long coeId, Long semId, long count) {
 		Instant now = Instant.parse("2026-12-05T00:00:00Z");
-		return new BankResponse(id, name, coeId, semId, 1L, 1L, false, count, now, now);
+		return new BankResponse(id, name, coeId, semId, 1L, 1L, false, count, 0L, now, now);
 	}
 }

@@ -29,11 +29,35 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
 		  AND (:type IS NULL OR q.type = :type)
 		  AND (:nps IS NULL OR q.nps = :nps)
 		  AND (:search IS NULL
-		       OR LOWER(q.text) LIKE LOWER(CONCAT('%', :search, '%'))
-		       OR LOWER(q.code) LIKE LOWER(CONCAT('%', :search, '%')))
+		       OR LOWER(q.text) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!'
+		       OR LOWER(q.code) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!')
 		ORDER BY q.questionId ASC
 		""")
 	List<Question> findByBankFiltered(
+		@Param("bankId") Long bankId,
+		@Param("type") QuestionType type,
+		@Param("nps") Boolean nps,
+		@Param("search") String search,
+		@Param("includeArchived") boolean includeArchived
+	);
+
+	@Query("""
+		SELECT DISTINCT q FROM Question q
+		JOIN FETCH q.bank b
+		LEFT JOIN FETCH q.options
+		WHERE (:includeArchived = true OR (q.archived = false AND b.archived = false))
+		  AND (:bankId IS NULL OR b.bankId = :bankId)
+		  AND (:isSuperAdmin = true OR b.coeId IS NULL OR b.coeId = :userCoeId)
+		  AND (:type IS NULL OR q.type = :type)
+		  AND (:nps IS NULL OR q.nps = :nps)
+		  AND (:search IS NULL
+		       OR LOWER(q.text) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!'
+		       OR LOWER(q.code) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '!')
+		ORDER BY b.bankId ASC, q.questionId ASC
+		""")
+	List<Question> searchVisibleQuestions(
+		@Param("isSuperAdmin") boolean isSuperAdmin,
+		@Param("userCoeId") Long userCoeId,
 		@Param("bankId") Long bankId,
 		@Param("type") QuestionType type,
 		@Param("nps") Boolean nps,

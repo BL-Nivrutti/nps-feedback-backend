@@ -17,4 +17,8 @@ public interface QuestionBankService {
 	BankResponse createBank(BankCreateRequest request);
 
 	BankResponse updateBank(Long bankId, BankUpdateRequest request);
+
+	BankResponse archiveBank(Long bankId);
+
+	BankResponse restoreBank(Long bankId);
 }
