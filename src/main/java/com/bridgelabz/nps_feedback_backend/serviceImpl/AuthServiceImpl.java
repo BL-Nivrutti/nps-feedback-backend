@@ -8,11 +8,13 @@ import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
+import com.bridgelabz.nps_feedback_backend.exception.TooManyRequestsException;
 import com.bridgelabz.nps_feedback_backend.mapper.AuthMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
 import com.bridgelabz.nps_feedback_backend.security.JwtService;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
+import com.bridgelabz.nps_feedback_backend.service.LoginAuditService;
 import com.bridgelabz.nps_feedback_backend.util.TokenHashUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,26 +36,40 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
     private final AuthMapper authMapper;
+    private final LoginAuditService loginAuditService;
 
     @Override
     @Transactional
-    public LoginResult login(LoginRequest request) {
+    public LoginResult login(LoginRequest request, String clientIp) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        AppUser user = appUserRepository.findByEmailIgnoreCase(normalizedEmail)
-                .orElseThrow(() -> {
-                    log.debug("Login failed: unknown email={}", normalizedEmail);
-                    return new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
-                });
+        if (loginAuditService.isRateLimited(normalizedEmail, clientIp)) {
+            loginAuditService.recordFailure(normalizedEmail, clientIp, AuthConstants.FAILURE_REASON_RATE_LIMITED);
+            log.warn("Login rate-limited for email={} ip={}", normalizedEmail, clientIp);
+            throw new TooManyRequestsException(AuthConstants.TOO_MANY_LOGIN_ATTEMPTS_MSG);
+        }
 
-        if (!Boolean.TRUE.equals(user.getIsActive())
-                || user.getPasswordHash() == null
-                || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            log.debug("Login failed for userId={}", user.getUserId());
+        AppUser user = appUserRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+        if (user == null) {
+            loginAuditService.recordFailure(normalizedEmail, clientIp, AuthConstants.FAILURE_REASON_INVALID_CREDENTIALS);
+            log.debug("Login failed: unknown email={}", normalizedEmail);
+            throw new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
+        }
+
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            loginAuditService.recordFailure(normalizedEmail, clientIp, AuthConstants.FAILURE_REASON_ACCOUNT_INACTIVE);
+            log.debug("Login failed: inactive userId={}", user.getUserId());
+            throw new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
+        }
+
+        if (user.getPasswordHash() == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            loginAuditService.recordFailure(normalizedEmail, clientIp, AuthConstants.FAILURE_REASON_INVALID_CREDENTIALS);
+            log.debug("Login failed: invalid password for userId={}", user.getUserId());
             throw new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
         }
 
         LoginResult result = issueTokens(user);
+        loginAuditService.recordSuccess(normalizedEmail, clientIp);
         log.info("Login succeeded for userId={} role={}", user.getUserId(), user.getRole());
         return result;
     }

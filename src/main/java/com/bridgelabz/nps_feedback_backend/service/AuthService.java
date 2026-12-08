@@ -9,7 +9,7 @@ public interface AuthService {
     record LoginResult(LoginResponse response, String refreshToken) {
     }
 
-    LoginResult login(LoginRequest request);
+    LoginResult login(LoginRequest request, String clientIp);
 
     LoginResult refresh(String rawRefreshToken);
 

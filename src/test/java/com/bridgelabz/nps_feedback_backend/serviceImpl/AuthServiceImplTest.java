@@ -8,11 +8,13 @@ import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
+import com.bridgelabz.nps_feedback_backend.exception.TooManyRequestsException;
 import com.bridgelabz.nps_feedback_backend.mapper.AuthMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
 import com.bridgelabz.nps_feedback_backend.security.JwtService;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
+import com.bridgelabz.nps_feedback_backend.service.LoginAuditService;
 import com.bridgelabz.nps_feedback_backend.util.TokenHashUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +45,9 @@ class AuthServiceImplTest {
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
 
+    @Mock
+    private LoginAuditService loginAuditService;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private JwtService jwtService;
     private AuthServiceImpl authService;
@@ -61,7 +66,8 @@ class AuthServiceImplTest {
                 passwordEncoder,
                 jwtService,
                 jwtProperties,
-                new AuthMapper()
+                new AuthMapper(),
+                loginAuditService
         );
     }
 
@@ -79,7 +85,7 @@ class AuthServiceImplTest {
 
         when(appUserRepository.findByEmailIgnoreCase("anita@pccoe.edu")).thenReturn(Optional.of(user));
 
-        AuthService.LoginResult result = authService.login(new LoginRequest("  Anita@pccoe.edu ", "Secret#123"));
+        AuthService.LoginResult result = authService.login(new LoginRequest("  Anita@pccoe.edu ", "Secret#123"), "127.0.0.1");
 
         assertThat(result.response().getTokenType()).isEqualTo("Bearer");
         assertThat(result.response().getExpiresIn()).isEqualTo(900L);
@@ -93,17 +99,19 @@ class AuthServiceImplTest {
         assertThat(savedToken.getTokenHash()).isEqualTo(TokenHashUtil.sha256Hex(result.refreshToken()));
         assertThat(savedToken.getTokenHash()).isNotEqualTo(result.refreshToken());
         assertThat(savedToken.getRevoked()).isFalse();
+        verify(loginAuditService).recordSuccess("anita@pccoe.edu", "127.0.0.1");
     }
 
     @Test
     void loginFailsWithGenericErrorWhenEmailUnknown() {
         when(appUserRepository.findByEmailIgnoreCase("missing@nps.edu")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("missing@nps.edu", "Secret#123")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("missing@nps.edu", "Secret#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage(AuthConstants.INVALID_CREDENTIALS_MSG);
 
         verify(refreshTokenRepository, never()).save(any());
+        verify(loginAuditService).recordFailure("missing@nps.edu", "127.0.0.1", AuthConstants.FAILURE_REASON_INVALID_CREDENTIALS);
     }
 
     @Test
@@ -118,11 +126,12 @@ class AuthServiceImplTest {
 
         when(appUserRepository.findByEmailIgnoreCase("superadmin@nps.edu")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("superadmin@nps.edu", "Wrong#123")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("superadmin@nps.edu", "Wrong#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage(AuthConstants.INVALID_CREDENTIALS_MSG);
 
         verify(refreshTokenRepository, never()).save(any());
+        verify(loginAuditService).recordFailure("superadmin@nps.edu", "127.0.0.1", AuthConstants.FAILURE_REASON_INVALID_CREDENTIALS);
     }
 
     @Test
@@ -137,11 +146,25 @@ class AuthServiceImplTest {
 
         when(appUserRepository.findByEmailIgnoreCase("inactive@nps.edu")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("inactive@nps.edu", "Correct#123")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("inactive@nps.edu", "Correct#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage(AuthConstants.INVALID_CREDENTIALS_MSG);
 
         verify(refreshTokenRepository, never()).save(any());
+        verify(loginAuditService).recordFailure("inactive@nps.edu", "127.0.0.1", AuthConstants.FAILURE_REASON_ACCOUNT_INACTIVE);
+    }
+
+    @Test
+    void loginThrowsTooManyRequestsWhenRateLimited() {
+        when(loginAuditService.isRateLimited("locked@nps.edu", "10.0.0.5")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("locked@nps.edu", "Secret#123"), "10.0.0.5"))
+                .isInstanceOf(TooManyRequestsException.class)
+                .hasMessage(AuthConstants.TOO_MANY_LOGIN_ATTEMPTS_MSG);
+
+        verify(appUserRepository, never()).findByEmailIgnoreCase(any());
+        verify(refreshTokenRepository, never()).save(any());
+        verify(loginAuditService).recordFailure("locked@nps.edu", "10.0.0.5", AuthConstants.FAILURE_REASON_RATE_LIMITED);
     }
 
     @Test

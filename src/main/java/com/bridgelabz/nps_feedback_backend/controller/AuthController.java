@@ -10,12 +10,14 @@ import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,8 +38,11 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "Admin login", description = "Authenticates SUPER_ADMIN or COE_ADMIN and returns a short-lived JWT access token plus an HttpOnly refresh token cookie.")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        AuthService.LoginResult result = authService.login(request);
+    public ResponseEntity<LoginResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
+        String clientIp = extractClientIp(httpRequest);
+        AuthService.LoginResult result = authService.login(request, clientIp);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(result.refreshToken(), jwtProperties.getRefreshTokenExpirationMs()).toString())
                 .body(result.response());
@@ -77,5 +82,16 @@ public class AuthController {
                 .path(AuthConstants.REFRESH_COOKIE_PATH)
                 .maxAge(Duration.ofMillis(maxAgeMs))
                 .build();
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        String ip = StringUtils.hasText(forwardedFor)
+                ? forwardedFor.split(",")[0].trim()
+                : request.getRemoteAddr();
+        if (!StringUtils.hasText(ip)) {
+            return null;
+        }
+        return ip.length() > 45 ? ip.substring(0, 45) : ip;
     }
 }
