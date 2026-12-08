@@ -31,9 +31,13 @@ class QuestionBankRepositoryTest {
 
 	@Test
 	void savesBankQuestionConfigAndOptionsInMysql() {
+		String tag = String.valueOf(System.nanoTime());
+		String sharedName = "Semester 3 common bank " + tag;
+		String paceCode = "Q_PACE_" + tag;
+
 		QuestionBank sharedBank = bankRepository.save(
 			QuestionBank.builder()
-				.name("Semester 3 common bank")
+				.name(sharedName)
 				.coeId(null)
 				.semesterId(3L)
 				.createdBy(1L)
@@ -68,7 +72,7 @@ class QuestionBankRepositoryTest {
 
 		Question mcqQuestion = Question.builder()
 			.bank(sharedBank)
-			.code("Q_PACE")
+			.code(paceCode)
 			.text("How was the pace of this week's sessions?")
 			.type(QuestionType.MCQ)
 			.createdBy(1L)
@@ -107,8 +111,8 @@ class QuestionBankRepositoryTest {
 		assertThat(reloadedMcq.getOptions()).hasSize(2);
 		assertThat(reloadedMcq.getOptions().get(0).getLabel()).isEqualTo("Too slow");
 
-		assertThat(bankRepository.existsDuplicateInScope("semester 3 common bank", null, 3L, null)).isTrue();
-		assertThat(bankRepository.existsDuplicateInScope("semester 3 common bank", null, 3L, sharedBank.getBankId()))
+		assertThat(bankRepository.existsDuplicateInScope(sharedName.toLowerCase(), null, 3L, null)).isTrue();
+		assertThat(bankRepository.existsDuplicateInScope(sharedName.toLowerCase(), null, 3L, sharedBank.getBankId()))
 			.isFalse();
 
 		String isolatedBankName = "Isolated Scope Bank " + System.nanoTime();
@@ -132,11 +136,11 @@ class QuestionBankRepositoryTest {
 			null,
 			null,
 			null,
-			"Q!_PACE",
+			"Q!_PACE!_" + tag,
 			false
 		);
-		assertThat(visibleForCoe10).extracting(Question::getCode).containsExactly("Q_PACE");
+		assertThat(visibleForCoe10).extracting(Question::getCode).containsExactly(paceCode);
 		assertThat(questionRepository.findLowercaseCodesByBankId(sharedBank.getBankId()))
-			.containsExactlyInAnyOrder("q_recommend", "q_pace");
+			.containsExactlyInAnyOrder("q_recommend", paceCode.toLowerCase());
 	}
 }

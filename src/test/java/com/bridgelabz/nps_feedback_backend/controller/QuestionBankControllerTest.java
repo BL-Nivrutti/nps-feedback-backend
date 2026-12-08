@@ -10,7 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.bridgelabz.nps_feedback_backend.config.LocalCorsConfig;
+import com.bridgelabz.nps_feedback_backend.config.CorsProperties;
 import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
@@ -18,11 +18,13 @@ import com.bridgelabz.nps_feedback_backend.exception.DuplicateResourceException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenActionException;
 import com.bridgelabz.nps_feedback_backend.exception.GlobalExceptionHandler;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
+import com.bridgelabz.nps_feedback_backend.security.JwtAuthenticationFilter;
 import com.bridgelabz.nps_feedback_backend.service.QuestionBankService;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -30,7 +32,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(QuestionBankController.class)
-@Import({ GlobalExceptionHandler.class, LocalCorsConfig.class })
+@AutoConfigureMockMvc(addFilters = false)
+@Import(GlobalExceptionHandler.class)
 class QuestionBankControllerTest {
 
 	@Autowired
@@ -39,14 +42,19 @@ class QuestionBankControllerTest {
 	@MockitoBean
 	private QuestionBankService bankService;
 
+	@MockitoBean
+	private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+	@MockitoBean
+	private CorsProperties corsProperties;
+
 	@Test
-	void getBanksReturnsListAndCorsHeader() throws Exception {
+	void getBanksReturnsList() throws Exception {
 		BankResponse bank = sampleBank(1L, "Semester 3 Common", null, 3L, 8L);
 		when(bankService.getBanks(null, null, false)).thenReturn(List.of(bank));
 
-		mockMvc.perform(get("/api/banks").header("Origin", "http://localhost:5173"))
+		mockMvc.perform(get("/api/banks"))
 			.andExpect(status().isOk())
-			.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
 			.andExpect(jsonPath("$[0].bankId").value(1))
 			.andExpect(jsonPath("$[0].name").value("Semester 3 Common"))
 			.andExpect(jsonPath("$[0].questionCount").value(8))

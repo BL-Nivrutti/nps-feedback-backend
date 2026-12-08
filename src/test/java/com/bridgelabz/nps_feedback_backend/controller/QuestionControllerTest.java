@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.bridgelabz.nps_feedback_backend.config.CorsProperties;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportRequest;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
@@ -23,12 +24,14 @@ import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.GlobalExceptionHandler;
 import com.bridgelabz.nps_feedback_backend.exception.QuestionLockedException;
+import com.bridgelabz.nps_feedback_backend.security.JwtAuthenticationFilter;
 import com.bridgelabz.nps_feedback_backend.service.QuestionService;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -37,6 +40,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(QuestionController.class)
+@AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandler.class)
 class QuestionControllerTest {
 
@@ -45,6 +49,12 @@ class QuestionControllerTest {
 
 	@MockitoBean
 	private QuestionService questionService;
+
+	@MockitoBean
+	private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+	@MockitoBean
+	private CorsProperties corsProperties;
 
 	@Test
 	void getQuestionsByBankReturnsList() throws Exception {

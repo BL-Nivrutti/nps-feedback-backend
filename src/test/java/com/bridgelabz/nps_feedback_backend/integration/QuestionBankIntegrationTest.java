@@ -1,14 +1,17 @@
 package com.bridgelabz.nps_feedback_backend.integration;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.bridgelabz.nps_feedback_backend.constant.QuestionBankConstants;
+import com.bridgelabz.nps_feedback_backend.enums.Role;
+import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +26,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * End-to-end Spring Boot + MySQL integration test covering the Question Bank REST lifecycle.
+ * End-to-end Spring Boot + MySQL integration test covering the Question Bank REST lifecycle
+ * under the integrated Spring Security + JWT principal guard.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -35,15 +39,36 @@ class QuestionBankIntegrationTest {
 
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
+	private final CustomUserDetails superAdmin = new CustomUserDetails(
+		100L,
+		"superadmin@bridgelabz.com",
+		"encoded",
+		Role.SUPER_ADMIN,
+		null,
+		true
+	);
+
+	private final CustomUserDetails coe1Admin = new CustomUserDetails(
+		201L,
+		"coe1@bridgelabz.com",
+		"encoded",
+		Role.COE_ADMIN,
+		1001L,
+		true
+	);
+
 	@Test
 	void fullQuestionBankLifecycleWorksAgainstMysql() throws Exception {
 		String uniqueTag = String.valueOf(System.nanoTime());
 
+		// 0. Unauthenticated request is rejected with 401
+		mockMvc.perform(get("/api/banks"))
+			.andExpect(status().isUnauthorized());
+
 		// 1. CoE Admin cannot create a shared bank (403)
 		mockMvc.perform(
 				post("/api/banks")
-					.header(QuestionBankConstants.HEADER_DEV_ROLE, "COE_ADMIN")
-					.header(QuestionBankConstants.HEADER_DEV_COE_ID, "1001")
+					.with(user(coe1Admin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
 			)
@@ -52,10 +77,14 @@ class QuestionBankIntegrationTest {
 		// 2. Super Admin creates a shared bank (201), duplicate returns 409
 		MvcResult bankResult = mockMvc.perform(
 				post("/api/banks")
+					.with(user(superAdmin))
+					.header("Origin", "http://localhost:5173")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
 			)
 			.andExpect(status().isCreated())
+			.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+			.andExpect(header().string("Access-Control-Expose-Headers", "Location"))
 			.andExpect(jsonPath("$.questionCount").value(0))
 			.andReturn();
 
@@ -63,6 +92,7 @@ class QuestionBankIntegrationTest {
 
 		mockMvc.perform(
 				post("/api/banks")
+					.with(user(superAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
 			)
@@ -71,6 +101,7 @@ class QuestionBankIntegrationTest {
 		// 3. Add NPS linear scale question (defaults to 0-10)
 		MvcResult scaleResult = mockMvc.perform(
 				post("/api/banks/{bankId}/questions", bankId)
+					.with(user(superAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
 						{"code":"Q2_RECOMMEND","text":"Recommend STEP?","type":"LINEAR_SCALE","nps":true}
@@ -86,6 +117,7 @@ class QuestionBankIntegrationTest {
 		// 4. Switch unlocked LINEAR_SCALE -> PARAGRAPH via PATCH
 		mockMvc.perform(
 				patch("/api/questions/{id}", scaleQuestionId)
+					.with(user(superAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
 						{"type":"PARAGRAPH","text":"What did you like most?"}
@@ -104,27 +136,31 @@ class QuestionBankIntegrationTest {
 			"text/csv",
 			csv.getBytes(StandardCharsets.UTF_8)
 		);
-		mockMvc.perform(multipart("/api/banks/{bankId}/questions/import/csv", bankId).file(file))
+		mockMvc.perform(multipart("/api/banks/{bankId}/questions/import/csv", bankId).file(file).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.importedCount").value(1))
 			.andExpect(jsonPath("$.failedCount").value(1));
 
 		// 6. Search by code literal underscore (wildcard escaped)
-		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId).param("search", "Q_EMAIL"))
+		mockMvc.perform(
+				get("/api/banks/{bankId}/questions", bankId)
+					.with(user(superAdmin))
+					.param("search", "Q_EMAIL")
+			)
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(1)))
 			.andExpect(jsonPath("$[0].code").value("Q_EMAIL"));
 
 		// 7. Archive and restore question
-		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId))
+		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(true));
 
-		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId))
+		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(1)));
 
-		mockMvc.perform(patch("/api/questions/{id}/restore", scaleQuestionId))
+		mockMvc.perform(patch("/api/questions/{id}/restore", scaleQuestionId).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(false));
 	}

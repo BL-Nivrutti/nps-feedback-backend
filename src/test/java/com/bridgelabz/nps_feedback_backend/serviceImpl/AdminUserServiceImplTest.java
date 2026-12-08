@@ -1,0 +1,180 @@
+package com.bridgelabz.nps_feedback_backend.serviceImpl;
+
+import com.bridgelabz.nps_feedback_backend.dto.AdminUserResponse;
+import com.bridgelabz.nps_feedback_backend.dto.CreateAdminUserRequest;
+import com.bridgelabz.nps_feedback_backend.dto.UpdateAdminUserRequest;
+import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.enums.Role;
+import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
+import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
+import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
+import com.bridgelabz.nps_feedback_backend.mapper.AuthMapper;
+import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AdminUserServiceImplTest {
+
+    @Mock
+    private AppUserRepository appUserRepository;
+
+    @Mock
+    private RefreshTokenRepository refreshTokenRepository;
+
+    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+    private AdminUserServiceImpl adminUserService;
+
+    @BeforeEach
+    void setUp() {
+        adminUserService = new AdminUserServiceImpl(
+                appUserRepository,
+                refreshTokenRepository,
+                passwordEncoder,
+                new AuthMapper()
+        );
+    }
+
+    @Test
+    void createCoeAdminSucceedsWithCoeId() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Anita Joshi")
+                .email("  Anita@pccoe.edu ")
+                .password("Secret#123")
+                .role(Role.COE_ADMIN)
+                .coeId(104L)
+                .build();
+
+        when(appUserRepository.existsByEmailIgnoreCase("anita@pccoe.edu")).thenReturn(false);
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> {
+            AppUser u = inv.getArgument(0);
+            u.setUserId(10L);
+            return u;
+        });
+
+        AdminUserResponse response = adminUserService.createUser(request);
+
+        assertThat(response.getUserId()).isEqualTo(10L);
+        assertThat(response.getEmail()).isEqualTo("anita@pccoe.edu");
+        assertThat(response.getRole()).isEqualTo(Role.COE_ADMIN);
+        assertThat(response.getCoeId()).isEqualTo(104L);
+        assertThat(response.getIsActive()).isTrue();
+
+        ArgumentCaptor<AppUser> captor = ArgumentCaptor.forClass(AppUser.class);
+        verify(appUserRepository).save(captor.capture());
+        assertThat(passwordEncoder.matches("Secret#123", captor.getValue().getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void createCoeAdminWithoutCoeIdThrowsBadRequest() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Anita Joshi")
+                .email("anita@pccoe.edu")
+                .password("Secret#123")
+                .role(Role.COE_ADMIN)
+                .coeId(null)
+                .build();
+
+        assertThatThrownBy(() -> adminUserService.createUser(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("coeId is required");
+
+        verify(appUserRepository, never()).save(any());
+    }
+
+    @Test
+    void createSuperAdminWithCoeIdThrowsBadRequest() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Second Super")
+                .email("super2@nps.edu")
+                .password("Secret#123")
+                .role(Role.SUPER_ADMIN)
+                .coeId(104L)
+                .build();
+
+        assertThatThrownBy(() -> adminUserService.createUser(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("coeId must not be set");
+
+        verify(appUserRepository, never()).save(any());
+    }
+
+    @Test
+    void createUserWithDuplicateEmailThrowsConflict() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Duplicate")
+                .email("dup@nps.edu")
+                .password("Secret#123")
+                .role(Role.SUPER_ADMIN)
+                .coeId(null)
+                .build();
+
+        when(appUserRepository.existsByEmailIgnoreCase("dup@nps.edu")).thenReturn(true);
+
+        assertThatThrownBy(() -> adminUserService.createUser(request))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void updateUserRevokesTokensWhenDeactivated() {
+        AppUser existing = AppUser.builder()
+                .userId(5L)
+                .name("Old Name")
+                .email("old@pccoe.edu")
+                .passwordHash("old-hash")
+                .role(Role.COE_ADMIN)
+                .coeId(104L)
+                .isActive(true)
+                .build();
+
+        UpdateAdminUserRequest request = UpdateAdminUserRequest.builder()
+                .name("New Name")
+                .email("new@pccoe.edu")
+                .role(Role.COE_ADMIN)
+                .coeId(105L)
+                .isActive(false)
+                .build();
+
+        when(appUserRepository.findById(5L)).thenReturn(Optional.of(existing));
+        when(appUserRepository.existsByEmailIgnoreCaseAndUserIdNot("new@pccoe.edu", 5L)).thenReturn(false);
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AdminUserResponse response = adminUserService.updateUser(5L, request, 1L);
+
+        assertThat(response.getName()).isEqualTo("New Name");
+        assertThat(response.getCoeId()).isEqualTo(105L);
+        assertThat(response.getIsActive()).isFalse();
+        verify(refreshTokenRepository).revokeAllActiveByUserId(5L);
+    }
+
+    @Test
+    void deactivateUserPreventsSelfDeactivation() {
+        assertThatThrownBy(() -> adminUserService.deactivateUser(1L, 1L))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("own account");
+    }
+
+    @Test
+    void deactivateUserThrowsNotFoundWhenMissing() {
+        when(appUserRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> adminUserService.deactivateUser(99L, 1L))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+}
