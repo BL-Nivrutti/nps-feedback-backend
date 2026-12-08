@@ -4,12 +4,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionOptionDto;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
@@ -21,6 +24,7 @@ import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException
 import com.bridgelabz.nps_feedback_backend.exception.GlobalExceptionHandler;
 import com.bridgelabz.nps_feedback_backend.exception.QuestionLockedException;
 import com.bridgelabz.nps_feedback_backend.service.QuestionService;
+import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -28,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -135,6 +140,48 @@ class QuestionControllerTest {
 		mockMvc.perform(patch("/api/questions/10/restore"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(false));
+	}
+
+	@Test
+	void bulkImportJsonAndCsvReturnReport() throws Exception {
+		QuestionBulkImportResponse report = new QuestionBulkImportResponse(
+			1L,
+			false,
+			1,
+			1,
+			0,
+			List.of(sampleNpsQuestion(false)),
+			List.of()
+		);
+		when(questionService.importQuestionsJson(eq(1L), any(QuestionBulkImportRequest.class), eq(false)))
+			.thenReturn(report);
+		when(questionService.importQuestionsCsv(eq(1L), any(InputStream.class), eq(true)))
+			.thenReturn(new QuestionBulkImportResponse(1L, true, 1, 1, 0, List.of(), List.of()));
+
+		mockMvc.perform(
+				post("/api/banks/1/questions/import")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+						{"questions":[{"code":"Q2_RECOMMEND","text":"Recommend?","type":"LINEAR_SCALE","nps":true}]}
+						""")
+			)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.importedCount").value(1));
+
+		MockMultipartFile csvFile = new MockMultipartFile(
+			"file",
+			"questions.csv",
+			"text/csv",
+			"code,text,type\nQ_EMAIL,Email,EMAIL\n".getBytes()
+		);
+		mockMvc.perform(multipart("/api/banks/1/questions/import/csv?dryRun=true").file(csvFile))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.dryRun").value(true))
+			.andExpect(jsonPath("$.importedCount").value(1));
+
+		MockMultipartFile emptyFile = new MockMultipartFile("file", "empty.csv", "text/csv", new byte[0]);
+		mockMvc.perform(multipart("/api/banks/1/questions/import/csv").file(emptyFile))
+			.andExpect(status().isBadRequest());
 	}
 
 	private QuestionResponse sampleNpsQuestion(boolean archived) {

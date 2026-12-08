@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionOptionDto;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
@@ -27,7 +29,10 @@ import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUserProvider;
 import com.bridgelabz.nps_feedback_backend.service.QuestionUsageLookup;
+import com.bridgelabz.nps_feedback_backend.util.QuestionCsvParser;
 import com.bridgelabz.nps_feedback_backend.util.QuestionValidator;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +43,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class QuestionServiceImplTest {
@@ -68,6 +77,7 @@ class QuestionServiceImplTest {
 			bankRepository,
 			new QuestionMapper(),
 			new QuestionValidator(),
+			new QuestionCsvParser(),
 			currentUserProvider,
 			questionUsageLookup
 		);
@@ -332,6 +342,48 @@ class QuestionServiceImplTest {
 		);
 		assertThat(switchedToEmail.type()).isEqualTo(QuestionType.EMAIL);
 		assertThat(switchedToEmail.options()).isEmpty();
+	}
+
+	@Test
+	void bulkImportJsonAndCsvReturnRowErrorsAndSupportDryRun() {
+		QuestionBank bank = bank(1L, 10L);
+		when(currentUserProvider.getCurrentUser()).thenReturn(COE_10_ADMIN);
+		when(bankRepository.findById(1L)).thenReturn(Optional.of(bank));
+		when(questionRepository.findLowercaseCodesByBankId(1L)).thenReturn(List.of("q_existing"));
+		when(questionRepository.saveAll(anyList())).thenAnswer(inv -> {
+			List<Question> list = inv.getArgument(0);
+			for (int i = 0; i < list.size(); i++) {
+				list.get(i).setQuestionId(100L + i);
+			}
+			return list;
+		});
+
+		QuestionBulkImportRequest jsonReq = new QuestionBulkImportRequest(
+			List.of(
+				new QuestionCreateRequest("Q_LIKED", "What did you like?", QuestionType.PARAGRAPH, null, false, null),
+				new QuestionCreateRequest("Q_EXISTING", "Duplicate", QuestionType.EMAIL, null, false, null),
+				new QuestionCreateRequest("Q_LIKED", "Duplicate in batch", QuestionType.PARAGRAPH, null, false, null),
+				new QuestionCreateRequest("Q_BAD_MCQ", "Only one", QuestionType.MCQ, null, false,
+					List.of(new QuestionOptionDto(null, "One", null, OptionRole.CHOICE, 1)))
+			)
+		);
+
+		QuestionBulkImportResponse jsonRes = service.importQuestionsJson(1L, jsonReq, false);
+		assertThat(jsonRes.totalRows()).isEqualTo(4);
+		assertThat(jsonRes.importedCount()).isEqualTo(1);
+		assertThat(jsonRes.failedCount()).isEqualTo(3);
+		assertThat(jsonRes.errors()).extracting(QuestionBulkImportResponse.RowError::rowNumber).containsExactly(2, 3, 4);
+
+		String csv = "code,text,type\nQ_CSV_1,Valid question,SHORT_TEXT\n";
+		QuestionBulkImportResponse dryRunRes = service.importQuestionsCsv(
+			1L,
+			new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+			true
+		);
+		assertThat(dryRunRes.dryRun()).isTrue();
+		assertThat(dryRunRes.importedCount()).isEqualTo(1);
+		assertThat(dryRunRes.importedQuestions()).isEmpty();
+		verify(questionRepository, never()).save(any());
 	}
 
 	private QuestionBank bank(Long id, Long coeId) {

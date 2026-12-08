@@ -1,5 +1,8 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse.RowError;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionOptionDto;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
@@ -9,6 +12,7 @@ import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionOption;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
+import com.bridgelabz.nps_feedback_backend.exception.ApiErrorResponse.FieldErrorDetail;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.DuplicateResourceException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenActionException;
@@ -21,8 +25,14 @@ import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUserProvider;
 import com.bridgelabz.nps_feedback_backend.service.QuestionService;
 import com.bridgelabz.nps_feedback_backend.service.QuestionUsageLookup;
+import com.bridgelabz.nps_feedback_backend.util.QuestionCsvParser;
+import com.bridgelabz.nps_feedback_backend.util.QuestionCsvParser.ParsedCsvRow;
 import com.bridgelabz.nps_feedback_backend.util.QuestionValidator;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -42,6 +52,7 @@ public class QuestionServiceImpl implements QuestionService {
 	private final QuestionBankRepository bankRepository;
 	private final QuestionMapper questionMapper;
 	private final QuestionValidator questionValidator;
+	private final QuestionCsvParser questionCsvParser;
 	private final CurrentUserProvider currentUserProvider;
 	private final QuestionUsageLookup questionUsageLookup;
 
@@ -257,6 +268,154 @@ public class QuestionServiceImpl implements QuestionService {
 	@Transactional
 	public QuestionResponse restoreQuestion(Long questionId) {
 		return setQuestionArchived(questionId, false);
+	}
+
+	@Override
+	@Transactional
+	public QuestionBulkImportResponse importQuestionsJson(
+		Long bankId,
+		QuestionBulkImportRequest request,
+		boolean dryRun
+	) {
+		List<QuestionCreateRequest> items = request.questions();
+		if (items.size() > QuestionCsvParser.MAX_CSV_ROWS) {
+			throw new BusinessValidationException(
+				"Bulk import exceeds maximum allowed rows (" + QuestionCsvParser.MAX_CSV_ROWS + ")"
+			);
+		}
+		List<ParsedCsvRow> candidates = new ArrayList<>(items.size());
+		for (int i = 0; i < items.size(); i++) {
+			QuestionCreateRequest item = items.get(i);
+			candidates.add(new ParsedCsvRow(i + 1, item != null ? item.code() : null, item, null));
+		}
+		return processImportRows(bankId, candidates, dryRun);
+	}
+
+	@Override
+	@Transactional
+	public QuestionBulkImportResponse importQuestionsCsv(Long bankId, InputStream csvStream, boolean dryRun) {
+		// Authorize and verify bank before parsing potentially large CSV payloads.
+		CurrentUser user = currentUserProvider.getCurrentUser();
+		QuestionBank bank = findBankOrThrow(bankId);
+		assertCanManageBank(user, bank);
+		if (bank.isArchived()) {
+			throw new BusinessValidationException("Cannot import questions into an archived question bank");
+		}
+		List<ParsedCsvRow> parsedRows = questionCsvParser.parse(csvStream);
+		return processImportRowsWithContext(user, bank, parsedRows, dryRun);
+	}
+
+	private QuestionBulkImportResponse processImportRows(
+		Long bankId,
+		List<ParsedCsvRow> candidates,
+		boolean dryRun
+	) {
+		CurrentUser user = currentUserProvider.getCurrentUser();
+		QuestionBank bank = findBankOrThrow(bankId);
+		assertCanManageBank(user, bank);
+		if (bank.isArchived()) {
+			throw new BusinessValidationException("Cannot import questions into an archived question bank");
+		}
+		return processImportRowsWithContext(user, bank, candidates, dryRun);
+	}
+
+	private QuestionBulkImportResponse processImportRowsWithContext(
+		CurrentUser user,
+		QuestionBank bank,
+		List<ParsedCsvRow> candidates,
+		boolean dryRun
+	) {
+		Set<String> existingCodes = new HashSet<>(questionRepository.findLowercaseCodesByBankId(bank.getBankId()));
+		List<Question> validEntities = new ArrayList<>();
+		List<RowError> errors = new ArrayList<>();
+
+		for (ParsedCsvRow row : candidates) {
+			if (row.parseError() != null) {
+				errors.add(new RowError(row.rowNumber(), row.rawCode(), row.parseError(), List.of()));
+				continue;
+			}
+			try {
+				Question entity = buildValidatedQuestionEntity(row.request(), bank, user, existingCodes);
+				validEntities.add(entity);
+				existingCodes.add(entity.getCode().toLowerCase(Locale.ROOT));
+			} catch (BusinessValidationException ex) {
+				errors.add(new RowError(row.rowNumber(), row.rawCode(), ex.getMessage(), ex.getFieldErrors()));
+			}
+		}
+
+		List<QuestionResponse> savedResponses = List.of();
+		int importedCount = validEntities.size();
+		if (!dryRun && !validEntities.isEmpty()) {
+			List<Question> saved = questionRepository.saveAll(validEntities);
+			savedResponses = saved.stream()
+				.map(q -> questionMapper.toResponse(q, 0L, false))
+				.toList();
+		}
+
+		return new QuestionBulkImportResponse(
+			bank.getBankId(),
+			dryRun,
+			candidates.size(),
+			importedCount,
+			errors.size(),
+			savedResponses,
+			errors
+		);
+	}
+
+	private Question buildValidatedQuestionEntity(
+		QuestionCreateRequest item,
+		QuestionBank bank,
+		CurrentUser user,
+		Set<String> existingCodes
+	) {
+		if (item == null) {
+			throw new BusinessValidationException("Question row cannot be null");
+		}
+		String code = questionValidator.normalizeAndValidateCode(item.code());
+		if (existingCodes.contains(code.toLowerCase(Locale.ROOT))) {
+			throw new BusinessValidationException(
+				"Duplicate question code '" + code + "' in bank or import file",
+				List.of(new FieldErrorDetail("code", "Question code '" + code + "' already exists"))
+			);
+		}
+		if (item.text() == null || item.text().isBlank()) {
+			throw new BusinessValidationException(
+				"Question text is required",
+				List.of(new FieldErrorDetail("text", "Question text is required"))
+			);
+		}
+		if (item.type() == null) {
+			throw new BusinessValidationException(
+				"Question type is required",
+				List.of(new FieldErrorDetail("type", "Question type is required"))
+			);
+		}
+
+		boolean isNps = Boolean.TRUE.equals(item.nps());
+		List<QuestionOptionDto> normalizedOptions = questionValidator.normalizeOptions(item.options());
+		ScaleConfigDto validatedConfig = questionValidator.validateAndNormalize(
+			item.type(),
+			item.config(),
+			isNps,
+			normalizedOptions
+		);
+
+		Question question = Question.builder()
+			.bank(bank)
+			.code(code)
+			.text(item.text().trim())
+			.type(item.type())
+			.config(questionMapper.toEntityConfig(validatedConfig))
+			.nps(isNps)
+			.createdBy(user.userId())
+			.updatedBy(user.userId())
+			.build();
+
+		if (!normalizedOptions.isEmpty()) {
+			question.replaceOptions(normalizedOptions.stream().map(questionMapper::toOptionEntity).toList());
+		}
+		return question;
 	}
 
 	private QuestionResponse setQuestionArchived(Long questionId, boolean archived) {

@@ -136,5 +136,7 @@ class QuestionBankRepositoryTest {
 			false
 		);
 		assertThat(visibleForCoe10).extracting(Question::getCode).containsExactly("Q_PACE");
+		assertThat(questionRepository.findLowercaseCodesByBankId(sharedBank.getBankId()))
+			.containsExactlyInAnyOrder("q_recommend", "q_pace");
 	}
 }

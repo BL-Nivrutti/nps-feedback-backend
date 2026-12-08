@@ -69,6 +69,9 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
 
 	boolean existsByBankBankIdAndCodeIgnoreCaseAndQuestionIdNot(Long bankId, String code, Long questionId);
 
+	@Query("SELECT LOWER(q.code) FROM Question q WHERE q.bank.bankId = :bankId")
+	List<String> findLowercaseCodesByBankId(@Param("bankId") Long bankId);
+
 	long countByBankBankIdAndArchivedFalse(Long bankId);
 
 	@Query("""

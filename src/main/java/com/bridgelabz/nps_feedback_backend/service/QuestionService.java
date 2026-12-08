@@ -1,9 +1,12 @@
 package com.bridgelabz.nps_feedback_backend.service;
 
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportRequest;
+import com.bridgelabz.nps_feedback_backend.dto.QuestionBulkImportResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionUpdateRequest;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
+import java.io.InputStream;
 import java.util.List;
 
 /**
@@ -36,4 +39,8 @@ public interface QuestionService {
 	QuestionResponse archiveQuestion(Long questionId);
 
 	QuestionResponse restoreQuestion(Long questionId);
+
+	QuestionBulkImportResponse importQuestionsJson(Long bankId, QuestionBulkImportRequest request, boolean dryRun);
+
+	QuestionBulkImportResponse importQuestionsCsv(Long bankId, InputStream csvStream, boolean dryRun);
 }
