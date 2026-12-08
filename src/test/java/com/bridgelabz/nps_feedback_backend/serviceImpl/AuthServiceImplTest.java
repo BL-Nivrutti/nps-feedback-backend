@@ -2,18 +2,24 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
 import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
+import com.bridgelabz.nps_feedback_backend.dto.ForgotPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
+import com.bridgelabz.nps_feedback_backend.dto.ResetPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.entity.PasswordResetToken;
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
+import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
 import com.bridgelabz.nps_feedback_backend.exception.TooManyRequestsException;
 import com.bridgelabz.nps_feedback_backend.mapper.AuthMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.PasswordResetTokenRepository;
 import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
 import com.bridgelabz.nps_feedback_backend.security.JwtService;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
+import com.bridgelabz.nps_feedback_backend.service.EmailService;
 import com.bridgelabz.nps_feedback_backend.service.LoginAuditService;
 import com.bridgelabz.nps_feedback_backend.util.TokenHashUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +54,12 @@ class AuthServiceImplTest {
     @Mock
     private LoginAuditService loginAuditService;
 
+    @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Mock
+    private EmailService emailService;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private JwtService jwtService;
     private AuthServiceImpl authService;
@@ -67,7 +79,9 @@ class AuthServiceImplTest {
                 jwtService,
                 jwtProperties,
                 new AuthMapper(),
-                loginAuditService
+                loginAuditService,
+                passwordResetTokenRepository,
+                emailService
         );
     }
 
@@ -257,5 +271,94 @@ class AuthServiceImplTest {
         assertThat(summary.getUserId()).isEqualTo(2L);
         assertThat(summary.getRole()).isEqualTo(Role.COE_ADMIN);
         assertThat(summary.getCoeId()).isEqualTo(104L);
+    }
+
+    @Test
+    void forgotPasswordCreatesSingleUseTokenAndSendsEmail() {
+        AppUser user = AppUser.builder()
+                .userId(2L)
+                .name("Anita Joshi")
+                .email("anita@pccoe.edu")
+                .role(Role.COE_ADMIN)
+                .isActive(true)
+                .build();
+
+        when(appUserRepository.findByEmailIgnoreCase("anita@pccoe.edu")).thenReturn(Optional.of(user));
+
+        authService.forgotPassword(new ForgotPasswordRequest("  Anita@pccoe.edu "));
+
+        verify(passwordResetTokenRepository).markAllUnusedAsUsedByUserId(2L);
+        ArgumentCaptor<PasswordResetToken> tokenCaptor = ArgumentCaptor.forClass(PasswordResetToken.class);
+        verify(passwordResetTokenRepository).save(tokenCaptor.capture());
+        assertThat(tokenCaptor.getValue().getUsed()).isFalse();
+        assertThat(tokenCaptor.getValue().getExpiresAt()).isAfter(Instant.now().plusSeconds(25 * 60));
+
+        verify(emailService).sendPasswordResetEmail(
+                org.mockito.ArgumentMatchers.eq("anita@pccoe.edu"),
+                org.mockito.ArgumentMatchers.eq("Anita Joshi"),
+                org.mockito.ArgumentMatchers.contains("/reset-password?token=")
+        );
+    }
+
+    @Test
+    void forgotPasswordSilentlyIgnoresUnknownEmail() {
+        when(appUserRepository.findByEmailIgnoreCase("missing@nps.edu")).thenReturn(Optional.empty());
+
+        authService.forgotPassword(new ForgotPasswordRequest("missing@nps.edu"));
+
+        verify(passwordResetTokenRepository, never()).save(any());
+        verify(emailService, never()).sendPasswordResetEmail(any(), any(), any());
+    }
+
+    @Test
+    void resetPasswordUpdatesPasswordMarksTokenUsedAndRevokesRefreshTokens() {
+        AppUser user = AppUser.builder()
+                .userId(2L)
+                .email("anita@pccoe.edu")
+                .passwordHash(passwordEncoder.encode("OldPass#123"))
+                .role(Role.COE_ADMIN)
+                .isActive(true)
+                .build();
+
+        String rawToken = "valid-reset-token";
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .resetId(1L)
+                .user(user)
+                .tokenHash(TokenHashUtil.sha256Hex(rawToken))
+                .expiresAt(Instant.now().plusSeconds(900))
+                .used(false)
+                .build();
+
+        when(passwordResetTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(rawToken)))
+                .thenReturn(Optional.of(resetToken));
+
+        authService.resetPassword(new ResetPasswordRequest(rawToken, "NewPass#123"));
+
+        assertThat(passwordEncoder.matches("NewPass#123", user.getPasswordHash())).isTrue();
+        assertThat(resetToken.getUsed()).isTrue();
+        verify(appUserRepository).save(user);
+        verify(passwordResetTokenRepository).save(resetToken);
+        verify(refreshTokenRepository).revokeAllActiveByUserId(2L);
+    }
+
+    @Test
+    void resetPasswordRejectsUsedToken() {
+        String rawToken = "used-reset-token";
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .resetId(2L)
+                .user(AppUser.builder().userId(2L).isActive(true).build())
+                .tokenHash(TokenHashUtil.sha256Hex(rawToken))
+                .expiresAt(Instant.now().plusSeconds(900))
+                .used(true)
+                .build();
+
+        when(passwordResetTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(rawToken)))
+                .thenReturn(Optional.of(resetToken));
+
+        assertThatThrownBy(() -> authService.resetPassword(new ResetPasswordRequest(rawToken, "NewPass#123")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("already been used");
+
+        verify(appUserRepository, never()).save(any());
     }
 }

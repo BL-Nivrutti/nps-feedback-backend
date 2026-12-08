@@ -2,28 +2,36 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
 import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
+import com.bridgelabz.nps_feedback_backend.dto.ForgotPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginResponse;
+import com.bridgelabz.nps_feedback_backend.dto.ResetPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.entity.PasswordResetToken;
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
+import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
 import com.bridgelabz.nps_feedback_backend.exception.TooManyRequestsException;
 import com.bridgelabz.nps_feedback_backend.mapper.AuthMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.PasswordResetTokenRepository;
 import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
 import com.bridgelabz.nps_feedback_backend.security.JwtService;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
+import com.bridgelabz.nps_feedback_backend.service.EmailService;
 import com.bridgelabz.nps_feedback_backend.service.LoginAuditService;
 import com.bridgelabz.nps_feedback_backend.util.TokenHashUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +45,11 @@ public class AuthServiceImpl implements AuthService {
     private final JwtProperties jwtProperties;
     private final AuthMapper authMapper;
     private final LoginAuditService loginAuditService;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final EmailService emailService;
+
+    @Value("${app.frontend.base-url:http://localhost:5173}")
+    private String frontendBaseUrl = "http://localhost:5173";
 
     @Override
     @Transactional
@@ -136,6 +149,62 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidCredentialsException("Account is inactive");
         }
         return authMapper.toUserSummary(user);
+    }
+
+    @Override
+    @Transactional
+    public void forgotPassword(ForgotPasswordRequest request) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        AppUser user = appUserRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+
+        if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
+            log.debug("Password reset requested for unknown or inactive email={}", normalizedEmail);
+            return;
+        }
+
+        passwordResetTokenRepository.markAllUnusedAsUsedByUserId(user.getUserId());
+
+        String rawToken = TokenHashUtil.generateOpaqueToken();
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .user(user)
+                .tokenHash(TokenHashUtil.sha256Hex(rawToken))
+                .expiresAt(Instant.now().plus(AuthConstants.PASSWORD_RESET_EXPIRY_MINUTES, ChronoUnit.MINUTES))
+                .used(false)
+                .build();
+        passwordResetTokenRepository.save(resetToken);
+
+        String resetLink = frontendBaseUrl + "/reset-password?token=" + rawToken;
+        emailService.sendPasswordResetEmail(user.getEmail(), user.getName(), resetLink);
+        log.info("Issued password reset token for userId={}", user.getUserId());
+    }
+
+    @Override
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        String tokenHash = TokenHashUtil.sha256Hex(request.getToken().trim());
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new BadRequestException("Invalid or expired password reset token"));
+
+        if (Boolean.TRUE.equals(resetToken.getUsed())) {
+            throw new BadRequestException("Password reset token has already been used");
+        }
+        if (resetToken.getExpiresAt().isBefore(Instant.now())) {
+            throw new BadRequestException("Password reset token has expired");
+        }
+
+        AppUser user = resetToken.getUser();
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new BadRequestException("Account is inactive");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        appUserRepository.save(user);
+
+        resetToken.setUsed(true);
+        passwordResetTokenRepository.save(resetToken);
+
+        refreshTokenRepository.revokeAllActiveByUserId(user.getUserId());
+        log.info("Password reset completed for userId={}", user.getUserId());
     }
 
     private LoginResult issueTokens(AppUser user) {

@@ -2,9 +2,12 @@ package com.bridgelabz.nps_feedback_backend.controller;
 
 import com.bridgelabz.nps_feedback_backend.config.JwtProperties;
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
+import com.bridgelabz.nps_feedback_backend.dto.CommonDto;
+import com.bridgelabz.nps_feedback_backend.dto.ForgotPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginRequest;
 import com.bridgelabz.nps_feedback_backend.dto.LoginResponse;
 import com.bridgelabz.nps_feedback_backend.dto.MessageResponse;
+import com.bridgelabz.nps_feedback_backend.dto.ResetPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
@@ -72,6 +75,21 @@ public class AuthController {
     @Operation(summary = "Get current admin profile", description = "Returns the authenticated admin's name, role, and CoE details.")
     public ResponseEntity<UserSummaryResponse> me(@AuthenticationPrincipal CustomUserDetails principal) {
         return ResponseEntity.ok(authService.getCurrentUser(principal.getUserId()));
+    }
+
+    @PostMapping("/forgot-password")
+    @Operation(summary = "Request password reset", description = "Sends a single-use password reset link (30 min expiry) if an active account exists.")
+    public ResponseEntity<CommonDto<Void>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request);
+        return ResponseEntity.ok(CommonDto.success(
+                "If an active account exists for this email, a password reset link has been sent."));
+    }
+
+    @PostMapping("/reset-password")
+    @Operation(summary = "Reset password", description = "Validates the one-time reset token, updates the password, and revokes active sessions.")
+    public ResponseEntity<CommonDto<Void>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(CommonDto.success("Password has been reset successfully"));
     }
 
     private ResponseCookie buildRefreshCookie(String value, long maxAgeMs) {

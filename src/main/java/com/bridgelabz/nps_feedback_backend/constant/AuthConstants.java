@@ -17,4 +17,5 @@ public final class AuthConstants {
     public static final String FAILURE_REASON_RATE_LIMITED = "RATE_LIMITED";
     public static final String TOO_MANY_LOGIN_ATTEMPTS_MSG =
             "Too many failed login attempts. Please try again after 15 minutes.";
+    public static final long PASSWORD_RESET_EXPIRY_MINUTES = 30L;
 }

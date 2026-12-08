@@ -24,7 +24,7 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({SeedAdminProperties.class, JwtProperties.class, CorsProperties.class})
+@EnableConfigurationProperties({SeedAdminProperties.class, JwtProperties.class, CorsProperties.class, MailProperties.class})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -71,6 +71,8 @@ public class SecurityConfig {
                                 "/auth/login",
                                 "/auth/refresh",
                                 "/auth/logout",
+                                "/auth/forgot-password",
+                                "/auth/reset-password",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**",
