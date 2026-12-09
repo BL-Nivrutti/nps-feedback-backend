@@ -3,12 +3,17 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
+import com.bridgelabz.nps_feedback_backend.entity.DefaultQuestion;
+import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionConfig;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionOption;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.DuplicateResourceException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenActionException;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.mapper.QuestionBankMapper;
+import com.bridgelabz.nps_feedback_backend.repository.DefaultQuestionRepository;
 import com.bridgelabz.nps_feedback_backend.repository.QuestionBankRepository;
 import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
@@ -34,6 +39,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
 	private final QuestionBankRepository bankRepository;
 	private final QuestionRepository questionRepository;
+	private final DefaultQuestionRepository defaultQuestionRepository;
 	private final QuestionBankMapper bankMapper;
 	private final CurrentUserProvider currentUserProvider;
 	private final QuestionUsageLookup questionUsageLookup;
@@ -95,7 +101,8 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 			.build();
 
 		QuestionBank saved = bankRepository.save(bank);
-		return bankMapper.toResponse(saved, 0L, 0L);
+		long seededCount = seedDefaultQuestions(saved, user.userId());
+		return bankMapper.toResponse(saved, seededCount, 0L);
 	}
 
 	@Override
@@ -191,6 +198,57 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		if (bankRepository.existsDuplicateInScope(name, coeId, semesterId, excludeBankId)) {
 			throw new DuplicateResourceException("A question bank with name '" + name + "' already exists in this scope");
 		}
+	}
+
+	private long seedDefaultQuestions(QuestionBank bank, Long userId) {
+		List<DefaultQuestion> templates = defaultQuestionRepository.findAllActiveWithOptions();
+		if (templates == null || templates.isEmpty()) {
+			return 0L;
+		}
+		List<Question> starterQuestions = templates.stream()
+			.map(template -> copyTemplateToBankQuestion(template, bank, userId))
+			.toList();
+		questionRepository.saveAll(starterQuestions);
+		return starterQuestions.size();
+	}
+
+	private Question copyTemplateToBankQuestion(DefaultQuestion template, QuestionBank bank, Long userId) {
+		Question question = Question.builder()
+			.bank(bank)
+			.code(template.getCode())
+			.text(template.getText())
+			.type(template.getType())
+			.config(copyConfig(template.getConfig()))
+			.nps(template.isNps())
+			.archived(false)
+			.createdBy(userId)
+			.updatedBy(userId)
+			.build();
+
+		if (template.getOptions() != null && !template.getOptions().isEmpty()) {
+			List<QuestionOption> copiedOptions = template.getOptions().stream()
+				.map(opt -> QuestionOption.builder()
+					.label(opt.getLabel())
+					.value(opt.getValue())
+					.optionRole(opt.getOptionRole())
+					.sortOrder(opt.getSortOrder())
+					.build())
+				.toList();
+			question.replaceOptions(copiedOptions);
+		}
+		return question;
+	}
+
+	private QuestionConfig copyConfig(QuestionConfig source) {
+		if (source == null) {
+			return null;
+		}
+		return QuestionConfig.builder()
+			.min(source.getMin())
+			.max(source.getMax())
+			.minLabel(source.getMinLabel())
+			.maxLabel(source.getMaxLabel())
+			.build();
 	}
 
 	private Map<Long, Long> loadQuestionCounts(List<QuestionBank> banks) {

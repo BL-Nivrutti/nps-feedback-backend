@@ -74,7 +74,7 @@ class QuestionBankIntegrationTest {
 			)
 			.andExpect(status().isForbidden());
 
-		// 2. Super Admin creates a shared bank (201), duplicate returns 409
+		// 2. Super Admin creates a shared bank (201) -> auto-populated with 2 default DB questions (Q_EMAIL, Q_RECOMMEND), duplicate returns 409
 		MvcResult bankResult = mockMvc.perform(
 				post("/api/banks")
 					.with(user(superAdmin))
@@ -85,7 +85,7 @@ class QuestionBankIntegrationTest {
 			.andExpect(status().isCreated())
 			.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
 			.andExpect(header().string("Access-Control-Expose-Headers", "Location"))
-			.andExpect(jsonPath("$.questionCount").value(0))
+			.andExpect(jsonPath("$.questionCount").value(2))
 			.andReturn();
 
 		long bankId = extractId(bankResult, "bankId");
@@ -129,7 +129,7 @@ class QuestionBankIntegrationTest {
 			.andExpect(jsonPath("$.config").doesNotExist());
 
 		// 5. Bulk CSV upload with 1 valid row and 1 invalid row
-		String csv = "code,text,type\nQ_EMAIL,Your email,EMAIL\nQ_BAD_MCQ,Bad,MCQ\n";
+		String csv = "code,text,type\nQ_EXTRA_EMAIL,Alternate email,EMAIL\nQ_BAD_MCQ,Bad,MCQ\n";
 		MockMultipartFile file = new MockMultipartFile(
 			"file",
 			"seed.csv",
@@ -145,20 +145,20 @@ class QuestionBankIntegrationTest {
 		mockMvc.perform(
 				get("/api/banks/{bankId}/questions", bankId)
 					.with(user(superAdmin))
-					.param("search", "Q_EMAIL")
+					.param("search", "Q_EXTRA_EMAIL")
 			)
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(1)))
-			.andExpect(jsonPath("$[0].code").value("Q_EMAIL"));
+			.andExpect(jsonPath("$[0].code").value("Q_EXTRA_EMAIL"));
 
-		// 7. Archive and restore question
+		// 7. Archive and restore question (Q_EMAIL + Q_RECOMMEND + Q_EXTRA_EMAIL = 3 remaining active after archive)
 		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(true));
 
 		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId).with(user(superAdmin)))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$", hasSize(1)));
+			.andExpect(jsonPath("$", hasSize(3)));
 
 		mockMvc.perform(patch("/api/questions/{id}/restore", scaleQuestionId).with(user(superAdmin)))
 			.andExpect(status().isOk())

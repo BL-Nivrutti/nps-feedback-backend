@@ -3,6 +3,7 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,13 +11,18 @@ import static org.mockito.Mockito.when;
 import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
+import com.bridgelabz.nps_feedback_backend.entity.DefaultQuestion;
+import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionConfig;
+import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.enums.UserRole;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.DuplicateResourceException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenActionException;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.mapper.QuestionBankMapper;
+import com.bridgelabz.nps_feedback_backend.repository.DefaultQuestionRepository;
 import com.bridgelabz.nps_feedback_backend.repository.QuestionBankRepository;
 import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
@@ -42,6 +48,9 @@ class QuestionBankServiceImplTest {
 	private QuestionRepository questionRepository;
 
 	@Mock
+	private DefaultQuestionRepository defaultQuestionRepository;
+
+	@Mock
 	private CurrentUserProvider currentUserProvider;
 
 	@Mock
@@ -59,6 +68,7 @@ class QuestionBankServiceImplTest {
 		service = new QuestionBankServiceImpl(
 			bankRepository,
 			questionRepository,
+			defaultQuestionRepository,
 			new QuestionBankMapper(),
 			currentUserProvider,
 			questionUsageLookup
@@ -117,7 +127,7 @@ class QuestionBankServiceImplTest {
 	}
 
 	@Test
-	void createSharedBankBySuperAdminSucceeds() {
+	void createSharedBankBySuperAdminSucceedsAndSeedsDefaultQuestionsFromDb() {
 		when(currentUserProvider.getCurrentUser()).thenReturn(SUPER_ADMIN);
 		when(bankRepository.existsDuplicateInScope("Semester 3 Common", null, 3L, null)).thenReturn(false);
 		when(bankRepository.save(any(QuestionBank.class))).thenAnswer(inv -> {
@@ -125,13 +135,34 @@ class QuestionBankServiceImplTest {
 			saved.setBankId(100L);
 			return saved;
 		});
+		List<DefaultQuestion> defaults = List.of(
+			DefaultQuestion.builder()
+				.code("Q_EMAIL")
+				.text("Email")
+				.type(QuestionType.EMAIL)
+				.nps(false)
+				.active(true)
+				.sortOrder(1)
+				.build(),
+			DefaultQuestion.builder()
+				.code("Q_RECOMMEND")
+				.text("How likely are you to recommend the STEP session to a fellow student?")
+				.type(QuestionType.LINEAR_SCALE)
+				.config(new QuestionConfig(0, 10, "Definitely will not", "Definitely will"))
+				.nps(true)
+				.active(true)
+				.sortOrder(2)
+				.build()
+		);
+		when(defaultQuestionRepository.findAllActiveWithOptions()).thenReturn(defaults);
 
 		BankResponse response = service.createBank(new BankCreateRequest("  Semester 3 Common  ", null, 3L));
 
 		assertThat(response.bankId()).isEqualTo(100L);
 		assertThat(response.name()).isEqualTo("Semester 3 Common");
 		assertThat(response.createdBy()).isEqualTo(1L);
-		assertThat(response.questionCount()).isZero();
+		assertThat(response.questionCount()).isEqualTo(2L);
+		verify(questionRepository).saveAll(anyList());
 	}
 
 	@Test
