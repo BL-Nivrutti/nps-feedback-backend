@@ -17,18 +17,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
-/**
- * Validates and normalizes question payloads according to {@code QB-BE-04} per-type rules.
- */
 @Component
 public class QuestionValidator {
 
 	private static final Pattern CODE_PATTERN = Pattern.compile(QuestionBankConstants.QUESTION_CODE_PATTERN);
 
-	/**
-	 * Assigns sequential {@code sortOrder} (1..N per {@link OptionRole}) when omitted by the caller.
-	 */
-	public List<QuestionOptionDto> normalizeOptions(List<QuestionOptionDto> options) {
+		public List<QuestionOptionDto> normalizeOptions(List<QuestionOptionDto> options) {
 		if (options == null || options.isEmpty()) {
 			return List.of();
 		}

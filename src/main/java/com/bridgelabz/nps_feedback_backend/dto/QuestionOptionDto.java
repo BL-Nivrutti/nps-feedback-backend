@@ -6,9 +6,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/**
- * Choice, grid row, or grid column option DTO.
- */
 public record QuestionOptionDto(
 	Long optionId,
 

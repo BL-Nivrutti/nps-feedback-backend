@@ -4,9 +4,6 @@ import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import java.time.Instant;
 import java.util.List;
 
-/**
- * Response representation of a question with its configuration, options, lock status, and usage count.
- */
 public record QuestionResponse(
 	Long questionId,
 	Long bankId,

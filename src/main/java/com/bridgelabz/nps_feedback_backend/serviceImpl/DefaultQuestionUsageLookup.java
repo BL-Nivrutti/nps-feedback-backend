@@ -6,9 +6,6 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Default {@link QuestionUsageLookup} used before {@code FORM-BE-01} and wave tables exist.
- */
 public class DefaultQuestionUsageLookup implements QuestionUsageLookup {
 
 	@Override

@@ -19,7 +19,6 @@ import com.bridgelabz.nps_feedback_backend.dto.QuestionOptionDto;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionResponse;
 import com.bridgelabz.nps_feedback_backend.dto.QuestionUpdateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.ScaleConfigDto;
-import com.bridgelabz.nps_feedback_backend.enums.OptionRole;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.exception.BusinessValidationException;
 import com.bridgelabz.nps_feedback_backend.exception.GlobalExceptionHandler;

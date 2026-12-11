@@ -3,9 +3,6 @@ package com.bridgelabz.nps_feedback_backend.dto;
 import com.bridgelabz.nps_feedback_backend.exception.ApiErrorResponse.FieldErrorDetail;
 import java.util.List;
 
-/**
- * Summary and row-level error report for bulk CSV/JSON question imports ({@code QB-BE-07}).
- */
 public record QuestionBulkImportResponse(
 	Long bankId,
 	boolean dryRun,

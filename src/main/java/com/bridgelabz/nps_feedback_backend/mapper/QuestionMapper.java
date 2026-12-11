@@ -9,9 +9,6 @@ import com.bridgelabz.nps_feedback_backend.entity.QuestionOption;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/**
- * Maps {@link Question} entities and DTOs.
- */
 @Component
 public class QuestionMapper {
 

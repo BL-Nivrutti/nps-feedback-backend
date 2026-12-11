@@ -6,9 +6,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Serializes {@link QuestionConfig} to and from MySQL JSON strings.
- */
 @Converter
 public class QuestionConfigConverter implements AttributeConverter<QuestionConfig, String> {
 

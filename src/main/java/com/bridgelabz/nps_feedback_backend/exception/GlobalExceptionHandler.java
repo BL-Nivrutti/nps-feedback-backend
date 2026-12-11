@@ -18,10 +18,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * Translates Auth and Question Bank exceptions into consistent JSON error
- * responses without leaking internal stack traces.
- */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {

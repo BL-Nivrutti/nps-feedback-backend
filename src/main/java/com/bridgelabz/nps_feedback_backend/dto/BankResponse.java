@@ -2,9 +2,6 @@ package com.bridgelabz.nps_feedback_backend.dto;
 
 import java.time.Instant;
 
-/**
- * Response representation of a question bank.
- */
 public record BankResponse(
 	Long bankId,
 	String name,

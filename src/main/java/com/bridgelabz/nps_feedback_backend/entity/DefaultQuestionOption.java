@@ -19,9 +19,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * Choice, grid row, or grid column template option belonging to a {@link DefaultQuestion}.
- */
 @Entity
 @Table(
 	name = "default_question_option",

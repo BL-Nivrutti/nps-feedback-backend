@@ -25,10 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * End-to-end Spring Boot + MySQL integration test covering the Question Bank REST lifecycle
- * under the integrated Spring Security + JWT principal guard.
- */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -61,11 +57,9 @@ class QuestionBankIntegrationTest {
 	void fullQuestionBankLifecycleWorksAgainstMysql() throws Exception {
 		String uniqueTag = String.valueOf(System.nanoTime());
 
-		// 0. Unauthenticated request is rejected with 401
 		mockMvc.perform(get("/api/banks"))
 			.andExpect(status().isUnauthorized());
 
-		// 1. CoE Admin cannot create a shared bank (403)
 		mockMvc.perform(
 				post("/api/banks")
 					.with(user(coe1Admin))
@@ -74,7 +68,6 @@ class QuestionBankIntegrationTest {
 			)
 			.andExpect(status().isForbidden());
 
-		// 2. Super Admin creates a shared bank (201) -> auto-populated with 2 default DB questions (Q_EMAIL, Q_RECOMMEND), duplicate returns 409
 		MvcResult bankResult = mockMvc.perform(
 				post("/api/banks")
 					.with(user(superAdmin))
@@ -98,7 +91,6 @@ class QuestionBankIntegrationTest {
 			)
 			.andExpect(status().isConflict());
 
-		// 3. Add NPS linear scale question (defaults to 0-10)
 		MvcResult scaleResult = mockMvc.perform(
 				post("/api/banks/{bankId}/questions", bankId)
 					.with(user(superAdmin))
@@ -114,7 +106,6 @@ class QuestionBankIntegrationTest {
 
 		long scaleQuestionId = extractId(scaleResult, "questionId");
 
-		// 4. Switch unlocked LINEAR_SCALE -> PARAGRAPH via PATCH
 		mockMvc.perform(
 				patch("/api/questions/{id}", scaleQuestionId)
 					.with(user(superAdmin))
@@ -128,7 +119,6 @@ class QuestionBankIntegrationTest {
 			.andExpect(jsonPath("$.nps").value(false))
 			.andExpect(jsonPath("$.config").doesNotExist());
 
-		// 5. Bulk CSV upload with 1 valid row and 1 invalid row
 		String csv = "code,text,type\nQ_EXTRA_EMAIL,Alternate email,EMAIL\nQ_BAD_MCQ,Bad,MCQ\n";
 		MockMultipartFile file = new MockMultipartFile(
 			"file",
@@ -141,7 +131,6 @@ class QuestionBankIntegrationTest {
 			.andExpect(jsonPath("$.importedCount").value(1))
 			.andExpect(jsonPath("$.failedCount").value(1));
 
-		// 6. Search by code literal underscore (wildcard escaped)
 		mockMvc.perform(
 				get("/api/banks/{bankId}/questions", bankId)
 					.with(user(superAdmin))
@@ -151,7 +140,6 @@ class QuestionBankIntegrationTest {
 			.andExpect(jsonPath("$", hasSize(1)))
 			.andExpect(jsonPath("$[0].code").value("Q_EXTRA_EMAIL"));
 
-		// 7. Archive and restore question (Q_EMAIL + Q_RECOMMEND + Q_EXTRA_EMAIL = 3 remaining active after archive)
 		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId).with(user(superAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(true));

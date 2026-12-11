@@ -29,9 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-/**
- * REST endpoints for managing, searching, and archiving questions ({@code QB-BE-03} to {@code QB-BE-06}).
- */
+
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "Questions", description = "Add, search, update, and archive questions inside question banks")

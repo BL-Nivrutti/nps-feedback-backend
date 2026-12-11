@@ -7,10 +7,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
-/**
- * Shared authorization helper used across all modules (Question Bank, Survey Form, Waves, Reports)
- * to enforce Role and CoE-level data isolation.
- */
 @Component
 public class CoeScopeGuard {
 

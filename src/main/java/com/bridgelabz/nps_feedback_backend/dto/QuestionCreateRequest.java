@@ -7,9 +7,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
-/**
- * Request body for creating a question inside a bank.
- */
 public record QuestionCreateRequest(
 	@NotBlank(message = "Question code is required")
 	@Size(max = 50, message = "Question code must be at most 50 characters")

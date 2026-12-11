@@ -17,9 +17,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * Reusable question bank, either shared ({@code coeId == null}) or scoped to a CoE and/or semester.
- */
 @Entity
 @Table(
 	name = "question_bank",

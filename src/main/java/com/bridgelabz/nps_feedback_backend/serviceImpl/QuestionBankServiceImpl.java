@@ -1,5 +1,14 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
@@ -20,18 +29,9 @@ import com.bridgelabz.nps_feedback_backend.security.CurrentUser;
 import com.bridgelabz.nps_feedback_backend.security.CurrentUserProvider;
 import com.bridgelabz.nps_feedback_backend.service.QuestionBankService;
 import com.bridgelabz.nps_feedback_backend.service.QuestionUsageLookup;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Implementation of {@link QuestionBankService} enforcing Super Admin vs CoE Admin access rules.
- */
+import lombok.RequiredArgsConstructor;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -62,15 +62,14 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
 		Map<Long, Long> countsByBankId = loadQuestionCounts(banks);
 		Map<Long, Long> surveyCountsByBankId = banks.isEmpty()
-			? Collections.emptyMap()
-			: questionUsageLookup.countSurveysUsingBanks(banks.stream().map(QuestionBank::getBankId).toList());
+				? Collections.emptyMap()
+				: questionUsageLookup.countSurveysUsingBanks(banks.stream().map(QuestionBank::getBankId).toList());
 		return banks.stream()
-			.map(bank -> bankMapper.toResponse(
-				bank,
-				countsByBankId.getOrDefault(bank.getBankId(), 0L),
-				surveyCountsByBankId.getOrDefault(bank.getBankId(), 0L)
-			))
-			.toList();
+				.map(bank -> bankMapper.toResponse(
+						bank,
+						countsByBankId.getOrDefault(bank.getBankId(), 0L),
+						surveyCountsByBankId.getOrDefault(bank.getBankId(), 0L)))
+				.toList();
 	}
 
 	@Override
@@ -93,12 +92,12 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		ensureUniqueBankName(trimmedName, request.coeId(), request.semesterId(), null);
 
 		QuestionBank bank = QuestionBank.builder()
-			.name(trimmedName)
-			.coeId(request.coeId())
-			.semesterId(request.semesterId())
-			.createdBy(user.userId())
-			.updatedBy(user.userId())
-			.build();
+				.name(trimmedName)
+				.coeId(request.coeId())
+				.semesterId(request.semesterId())
+				.createdBy(user.userId())
+				.updatedBy(user.userId())
+				.build();
 
 		QuestionBank saved = bankRepository.save(bank);
 		long seededCount = seedDefaultQuestions(saved, user.userId());
@@ -125,8 +124,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		}
 
 		Long targetSemesterId = request.semesterId() != null ? request.semesterId() : bank.getSemesterId();
-		boolean nameOrSemesterChanged =
-			!targetName.equalsIgnoreCase(bank.getName())
+		boolean nameOrSemesterChanged = !targetName.equalsIgnoreCase(bank.getName())
 				|| !Objects.equals(targetSemesterId, bank.getSemesterId());
 
 		if (nameOrSemesterChanged) {
@@ -172,11 +170,12 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
 	private QuestionBank findBankOrThrow(Long bankId) {
 		return bankRepository.findById(bankId)
-			.orElseThrow(() -> new ResourceNotFoundException("Question bank not found: " + bankId));
+				.orElseThrow(() -> new ResourceNotFoundException("Question bank not found: " + bankId));
 	}
 
 	private void assertCanView(CurrentUser user, QuestionBank bank) {
-		// Shared banks (coeId == null) are visible to all admins; CoE banks require matching CoE or Super Admin.
+		// Shared banks (coeId == null) are visible to all admins; CoE banks require
+		// matching CoE or Super Admin.
 		if (bank.getCoeId() != null && !user.canAccessCoe(bank.getCoeId())) {
 			throw new ForbiddenActionException("You do not have access to this question bank");
 		}
@@ -196,7 +195,8 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
 	private void ensureUniqueBankName(String name, Long coeId, Long semesterId, Long excludeBankId) {
 		if (bankRepository.existsDuplicateInScope(name, coeId, semesterId, excludeBankId)) {
-			throw new DuplicateResourceException("A question bank with name '" + name + "' already exists in this scope");
+			throw new DuplicateResourceException(
+					"A question bank with name '" + name + "' already exists in this scope");
 		}
 	}
 
@@ -206,34 +206,34 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 			return 0L;
 		}
 		List<Question> starterQuestions = templates.stream()
-			.map(template -> copyTemplateToBankQuestion(template, bank, userId))
-			.toList();
+				.map(template -> copyTemplateToBankQuestion(template, bank, userId))
+				.toList();
 		questionRepository.saveAll(starterQuestions);
 		return starterQuestions.size();
 	}
 
 	private Question copyTemplateToBankQuestion(DefaultQuestion template, QuestionBank bank, Long userId) {
 		Question question = Question.builder()
-			.bank(bank)
-			.code(template.getCode())
-			.text(template.getText())
-			.type(template.getType())
-			.config(copyConfig(template.getConfig()))
-			.nps(template.isNps())
-			.archived(false)
-			.createdBy(userId)
-			.updatedBy(userId)
-			.build();
+				.bank(bank)
+				.code(template.getCode())
+				.text(template.getText())
+				.type(template.getType())
+				.config(copyConfig(template.getConfig()))
+				.nps(template.isNps())
+				.archived(false)
+				.createdBy(userId)
+				.updatedBy(userId)
+				.build();
 
 		if (template.getOptions() != null && !template.getOptions().isEmpty()) {
 			List<QuestionOption> copiedOptions = template.getOptions().stream()
-				.map(opt -> QuestionOption.builder()
-					.label(opt.getLabel())
-					.value(opt.getValue())
-					.optionRole(opt.getOptionRole())
-					.sortOrder(opt.getSortOrder())
-					.build())
-				.toList();
+					.map(opt -> QuestionOption.builder()
+							.label(opt.getLabel())
+							.value(opt.getValue())
+							.optionRole(opt.getOptionRole())
+							.sortOrder(opt.getSortOrder())
+							.build())
+					.toList();
 			question.replaceOptions(copiedOptions);
 		}
 		return question;
@@ -244,11 +244,11 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 			return null;
 		}
 		return QuestionConfig.builder()
-			.min(source.getMin())
-			.max(source.getMax())
-			.minLabel(source.getMinLabel())
-			.maxLabel(source.getMaxLabel())
-			.build();
+				.min(source.getMin())
+				.max(source.getMax())
+				.minLabel(source.getMinLabel())
+				.maxLabel(source.getMaxLabel())
+				.build();
 	}
 
 	private Map<Long, Long> loadQuestionCounts(List<QuestionBank> banks) {

@@ -2,9 +2,6 @@ package com.bridgelabz.nps_feedback_backend.dto;
 
 import jakarta.validation.constraints.Size;
 
-/**
- * Linear scale configuration DTO.
- */
 public record ScaleConfigDto(
 	Integer min,
 	Integer max,

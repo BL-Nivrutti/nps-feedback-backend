@@ -4,9 +4,6 @@ import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import org.springframework.stereotype.Component;
 
-/**
- * Maps {@link QuestionBank} entities to API response DTOs.
- */
 @Component
 public class QuestionBankMapper {
 
