@@ -1,8 +1,5 @@
 package com.bridgelabz.nps_feedback_backend.constant;
 
-/**
- * Shared constants and validation thresholds for the Question Bank module.
- */
 public final class QuestionBankConstants {
 
 	private QuestionBankConstants() {

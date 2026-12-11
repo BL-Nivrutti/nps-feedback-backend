@@ -8,11 +8,6 @@ import java.util.Locale;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-/**
- * Local-only fallback {@link CurrentUserProvider} used until {@code AUTH-BE-06} is integrated.
- * Defaults to a Super Admin user, and optionally honors {@code X-Dev-User-Id},
- * {@code X-Dev-Role}, and {@code X-Dev-Coe-Id} headers for Postman testing.
- */
 public class LocalCurrentUserProvider implements CurrentUserProvider {
 
 	private static final long DEFAULT_USER_ID = 1L;

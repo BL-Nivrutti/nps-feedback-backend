@@ -9,9 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/**
- * Registers fallback integration beans when AUTH or FORM module implementations are not yet present.
- */
+
 @Configuration
 public class QuestionBankIntegrationConfig {
 

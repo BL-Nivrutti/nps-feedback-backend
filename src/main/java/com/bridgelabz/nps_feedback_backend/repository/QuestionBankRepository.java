@@ -6,9 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-/**
- * Data access for {@link QuestionBank}.
- */
 public interface QuestionBankRepository extends JpaRepository<QuestionBank, Long> {
 
 	@Query("""

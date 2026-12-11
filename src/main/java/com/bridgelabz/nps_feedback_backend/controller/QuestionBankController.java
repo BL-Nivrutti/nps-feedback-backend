@@ -23,9 +23,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-/**
- * REST endpoints for Question Bank management ({@code QB-BE-02}).
- */
 @RestController
 @RequestMapping(QuestionBankConstants.BANKS_BASE_PATH)
 @RequiredArgsConstructor

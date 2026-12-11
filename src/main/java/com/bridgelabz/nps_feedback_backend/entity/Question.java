@@ -30,9 +30,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * Individual question inside a {@link QuestionBank}.
- */
 @Entity
 @Table(
 	name = "question",

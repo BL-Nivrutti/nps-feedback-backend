@@ -26,9 +26,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * Reusable database-backed template question automatically copied into every newly created {@link QuestionBank}.
- */
 @Entity
 @Table(
 	name = "default_question",

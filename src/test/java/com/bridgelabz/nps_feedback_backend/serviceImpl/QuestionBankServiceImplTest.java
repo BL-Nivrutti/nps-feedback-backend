@@ -12,7 +12,6 @@ import com.bridgelabz.nps_feedback_backend.dto.BankCreateRequest;
 import com.bridgelabz.nps_feedback_backend.dto.BankResponse;
 import com.bridgelabz.nps_feedback_backend.dto.BankUpdateRequest;
 import com.bridgelabz.nps_feedback_backend.entity.DefaultQuestion;
-import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionConfig;
 import com.bridgelabz.nps_feedback_backend.enums.QuestionType;

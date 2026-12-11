@@ -1,0 +1,11 @@
+code,text,type,nps,min,max,minLabel,maxLabel,options,gridRows,gridColumns
+Q1_EMAIL,Email,EMAIL,,,,,,,,
+Q2_RECOMMEND,How likely are you to recommend the STEP session to a fellow student?,LINEAR_SCALE,true,0,10,Definitely will not,Definitely will,,,
+Q3_LIKED,What did you like most about the STEP session?,PARAGRAPH,,,,,,,,
+Q4_IMPROVE,What could be better in the STEP session?,PARAGRAPH,,,,,,,,
+Q5_COVERAGE,Session coverage checklist,GRID,,,,,,,Practice test difficulty felt appropriate|Practice review was conducted by the mentor|Pseudocode / approach was discussed for each problem|Concept session for the upcoming session was covered|Assignment for the next day was given and explained|I was able to complete the last assignment|I am clear on the program objective and why it matters,Yes|No
+Q6_PACE,How was the pace of this week's sessions?,MCQ,,,,,,Too slow|Just right|Too fast,,
+Q7_MENTOR_CLARITY,How clearly did your mentor explain this week's concepts?,LINEAR_SCALE,false,1,5,Not clear,Very clear,,,
+Q8_LAB_INFRA,How did the lab systems work this week?,DROPDOWN,,,,,,Worked well|Minor issues|Major issues,,
+Q9_MENTOR_NAME,Mentor name for this session,SHORT_TEXT,,,,,,,,
+Q10_REVISION_TOPICS,Which topics need another session?,CHECKBOX,,,,,,Data structures|Spring Boot|React|SQL joins|System design,,

@@ -13,10 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Seeds the baseline starter question templates ({@code Q_EMAIL} and {@code Q_RECOMMEND} NPS) into
- * {@code default_question} when empty, without creating any pre-populated {@code question_bank} records.
- */
+
 @Component
 @RequiredArgsConstructor
 @Slf4j

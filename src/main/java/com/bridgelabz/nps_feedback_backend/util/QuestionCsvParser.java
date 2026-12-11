@@ -18,11 +18,6 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/**
- * Parses CSV uploads into {@link ParsedCsvRow} records for {@code QB-BE-07} bulk import.
- * Expected header columns: {@code code,text,type} plus optional
- * {@code nps,min,max,minLabel,maxLabel,options,gridRows,gridColumns}.
- */
 @Component
 public class QuestionCsvParser {
 

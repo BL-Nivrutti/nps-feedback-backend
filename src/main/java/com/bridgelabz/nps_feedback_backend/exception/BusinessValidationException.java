@@ -3,9 +3,6 @@ package com.bridgelabz.nps_feedback_backend.exception;
 import java.util.List;
 import lombok.Getter;
 
-/**
- * Thrown when domain or per-type validation fails (maps to HTTP 400).
- */
 @Getter
 public class BusinessValidationException extends RuntimeException {
 

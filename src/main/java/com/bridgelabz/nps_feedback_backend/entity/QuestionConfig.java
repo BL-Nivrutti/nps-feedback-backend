@@ -7,9 +7,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * Structured configuration stored in {@code question.config_json}, primarily for linear scales.
- */
 @Getter
 @Setter
 @NoArgsConstructor

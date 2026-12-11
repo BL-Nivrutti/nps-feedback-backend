@@ -5,10 +5,6 @@ import com.bridgelabz.nps_feedback_backend.enums.UserRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/**
- * Bridges the Auth module's {@link CoeScopeGuard} ({@link CustomUserDetails})
- * into the Question Bank module's {@link CurrentUserProvider} contract.
- */
 @Component
 @RequiredArgsConstructor
 public class AuthModuleCurrentUserProvider implements CurrentUserProvider {

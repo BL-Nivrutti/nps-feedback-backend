@@ -21,7 +21,6 @@ public class DatabaseTestController {
         this.databaseTestService = databaseTestService;
     }
 
-    // CREATE
     @PostMapping
     public ResponseEntity<DatabaseTest> create(
             @RequestBody DatabaseTest test) {
@@ -34,7 +33,6 @@ public class DatabaseTestController {
                 .body(saved);
     }
 
-    // READ ALL
     @GetMapping
     public ResponseEntity<List<DatabaseTest>> getAll() {
 
@@ -43,7 +41,6 @@ public class DatabaseTestController {
         );
     }
 
-    // READ BY ID
     @GetMapping("/{id}")
     public ResponseEntity<DatabaseTest> getById(
             @PathVariable Long id) {
@@ -53,7 +50,6 @@ public class DatabaseTestController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // UPDATE
     @PutMapping("/{id}")
     public ResponseEntity<String> update(
             @PathVariable Long id,
@@ -71,7 +67,6 @@ public class DatabaseTestController {
         return ResponseEntity.notFound().build();
     }
 
-    // DELETE
     @DeleteMapping("/{id}")
     public ResponseEntity<String> delete(
             @PathVariable Long id) {
