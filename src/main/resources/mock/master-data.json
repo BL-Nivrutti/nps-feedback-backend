@@ -1,0 +1,54 @@
+{
+  "coes": [
+    { "coeId": 101, "code": "SRMIST", "name": "SRMIST", "headName": "SRMIST CoE Head", "headEmail": "coe.head@srmist.example.edu" },
+    { "coeId": 102, "code": "CHT", "name": "Chitkara-CHT", "headName": "Chitkara-CHT CoE Head", "headEmail": "coe.head@cht.example.edu" },
+    { "coeId": 103, "code": "GLAU", "name": "GLAU", "headName": "GLAU CoE Head", "headEmail": "coe.head@glau.example.edu" },
+    { "coeId": 104, "code": "PCCOE", "name": "PCCOE", "headName": "PCCOE CoE Head", "headEmail": "coe.head@pccoe.example.edu" },
+    { "coeId": 105, "code": "PCCOER", "name": "PCCOER", "headName": "PCCOER CoE Head", "headEmail": "coe.head@pccoer.example.edu" }
+  ],
+  "labTypes": [
+    { "labTypeId": 1, "name": "CodingClub" },
+    { "labTypeId": 2, "name": "Fellowship" },
+    { "labTypeId": 3, "name": "Upskilling" }
+  ],
+  "academicYears": [
+    { "academicYearId": 1, "label": "2023-27", "enrolmentYear": 2023 },
+    { "academicYearId": 2, "label": "2024-28", "enrolmentYear": 2024 },
+    { "academicYearId": 3, "label": "2025-29", "enrolmentYear": 2025 },
+    { "academicYearId": 4, "label": "2026-30", "enrolmentYear": 2026 }
+  ],
+  "semesters": [
+    { "semesterId": 1, "semesterNo": 1, "name": "Semester 1" },
+    { "semesterId": 2, "semesterNo": 2, "name": "Semester 2" },
+    { "semesterId": 3, "semesterNo": 3, "name": "Semester 3" },
+    { "semesterId": 4, "semesterNo": 4, "name": "Semester 4" },
+    { "semesterId": 5, "semesterNo": 5, "name": "Semester 5" },
+    { "semesterId": 6, "semesterNo": 6, "name": "Semester 6" },
+    { "semesterId": 7, "semesterNo": 7, "name": "Semester 7" },
+    { "semesterId": 8, "semesterNo": 8, "name": "Semester 8" }
+  ],
+  "labs": [
+    { "labId": 1001, "code": "B1P1", "coeId": 104, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 16 },
+    { "labId": 1002, "code": "B1P2", "coeId": 104, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 15 },
+    { "labId": 1003, "code": "B1P3", "coeId": 104, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 18 },
+    { "labId": 1004, "code": "B1P4", "coeId": 104, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 14 },
+
+    { "labId": 1005, "code": "B1P1", "coeId": 101, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 17 },
+    { "labId": 1006, "code": "B1P2", "coeId": 101, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 16 },
+    { "labId": 1007, "code": "B1P3", "coeId": 101, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 15 },
+    { "labId": 1008, "code": "B1P4", "coeId": 101, "labTypeId": 1, "academicYearId": 3, "semesterId": 3, "learnerCount": 18 },
+
+    { "labId": 1009, "code": "B1P1", "coeId": 101, "labTypeId": 2, "academicYearId": 2, "semesterId": 5, "learnerCount": 15 },
+    { "labId": 1010, "code": "B1P2", "coeId": 101, "labTypeId": 2, "academicYearId": 2, "semesterId": 5, "learnerCount": 16 },
+    { "labId": 1011, "code": "B1P3", "coeId": 101, "labTypeId": 2, "academicYearId": 2, "semesterId": 5, "learnerCount": 14 },
+    { "labId": 1012, "code": "B1P4", "coeId": 101, "labTypeId": 2, "academicYearId": 2, "semesterId": 5, "learnerCount": 17 },
+
+    { "labId": 1013, "code": "B1P1", "coeId": 102, "labTypeId": 3, "academicYearId": 3, "semesterId": 3, "learnerCount": 15 },
+    { "labId": 1014, "code": "B1P2", "coeId": 102, "labTypeId": 3, "academicYearId": 3, "semesterId": 3, "learnerCount": 16 },
+    { "labId": 1015, "code": "B1P3", "coeId": 102, "labTypeId": 3, "academicYearId": 3, "semesterId": 3, "learnerCount": 14 },
+    { "labId": 1016, "code": "B1P4", "coeId": 102, "labTypeId": 3, "academicYearId": 3, "semesterId": 3, "learnerCount": 15 },
+
+    { "labId": 1017, "code": "B1P1", "coeId": 103, "labTypeId": 1, "academicYearId": 3, "semesterId": 1, "learnerCount": 16 },
+    { "labId": 1018, "code": "B1P2", "coeId": 103, "labTypeId": 1, "academicYearId": 3, "semesterId": 1, "learnerCount": 17 }
+  ]
+}
