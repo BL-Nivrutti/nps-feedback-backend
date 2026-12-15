@@ -1,6 +1,8 @@
 package com.bridgelabz.nps_feedback_backend.service;
 
+import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyFormRequest;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyFormResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UpdateSurveyFormRequest;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
 
 import java.util.List;
@@ -13,4 +15,10 @@ public interface SurveyFormService {
             Long academicYearId,
             Long semesterId,
             FormStatus status);
+
+    SurveyFormResponse createForm(CreateSurveyFormRequest request);
+
+    SurveyFormResponse getForm(Long formId);
+
+    SurveyFormResponse updateForm(Long formId, UpdateSurveyFormRequest request);
 }
