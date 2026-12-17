@@ -1,7 +1,9 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.AdminUserResponse;
 import com.bridgelabz.nps_feedback_backend.dto.CreateAdminUserRequest;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.CoeDto;
 import com.bridgelabz.nps_feedback_backend.dto.UpdateAdminUserRequest;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
@@ -20,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,9 @@ class AdminUserServiceImplTest {
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
 
+    @Mock
+    private MasterDataClient masterDataClient;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private AdminUserServiceImpl adminUserService;
 
@@ -47,7 +53,8 @@ class AdminUserServiceImplTest {
                 appUserRepository,
                 refreshTokenRepository,
                 passwordEncoder,
-                new AuthMapper()
+                new AuthMapper(),
+                masterDataClient
         );
     }
 
@@ -61,6 +68,9 @@ class AdminUserServiceImplTest {
                 .coeId(104L)
                 .build();
 
+        when(masterDataClient.getCoes()).thenReturn(List.of(
+                new CoeDto(104L, "PCCOE", "PCCOE", "Head", "head@pccoe.edu")
+        ));
         when(appUserRepository.existsByEmailIgnoreCase("anita@pccoe.edu")).thenReturn(false);
         when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> {
             AppUser u = inv.getArgument(0);
@@ -151,6 +161,9 @@ class AdminUserServiceImplTest {
                 .isActive(false)
                 .build();
 
+        when(masterDataClient.getCoes()).thenReturn(List.of(
+                new CoeDto(105L, "PCCOER", "PCCOER", "Head", "head@pccoer.edu")
+        ));
         when(appUserRepository.findById(5L)).thenReturn(Optional.of(existing));
         when(appUserRepository.existsByEmailIgnoreCaseAndUserIdNot("new@pccoe.edu", 5L)).thenReturn(false);
         when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -176,5 +189,26 @@ class AdminUserServiceImplTest {
 
         assertThatThrownBy(() -> adminUserService.deactivateUser(99L, 1L))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void createCoeAdminWithInvalidCoeIdThrowsBadRequest() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Invalid CoE")
+                .email("invalidcoe@nps.edu")
+                .password("Secret#123")
+                .role(Role.COE_ADMIN)
+                .coeId(999L)
+                .build();
+
+        when(masterDataClient.getCoes()).thenReturn(List.of(
+                new CoeDto(104L, "PCCOE", "PCCOE", "Head", "head@pccoe.edu")
+        ));
+
+        assertThatThrownBy(() -> adminUserService.createUser(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Invalid coeId");
+
+        verify(appUserRepository, never()).save(any());
     }
 }
