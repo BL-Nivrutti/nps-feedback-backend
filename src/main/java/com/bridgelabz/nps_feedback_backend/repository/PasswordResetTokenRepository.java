@@ -17,4 +17,8 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Modifying
     @Query("UPDATE PasswordResetToken prt SET prt.used = true WHERE prt.user.userId = :userId AND prt.used = false")
     int markAllUnusedAsUsedByUserId(@Param("userId") Long userId);
+
+    @Modifying
+    @Query("UPDATE PasswordResetToken prt SET prt.used = true WHERE prt.resetId = :resetId AND prt.used = false")
+    int markUsedIfUnused(@Param("resetId") Long resetId);
 }

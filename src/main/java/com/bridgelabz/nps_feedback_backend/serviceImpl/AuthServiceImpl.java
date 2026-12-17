@@ -88,7 +88,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public LoginResult refresh(String rawRefreshToken) {
         if (!StringUtils.hasText(rawRefreshToken)) {
             throw new InvalidCredentialsException("Invalid or missing refresh token");
@@ -197,11 +197,13 @@ public class AuthServiceImpl implements AuthService {
             throw new BadRequestException("Account is inactive");
         }
 
+        int updatedRows = passwordResetTokenRepository.markUsedIfUnused(resetToken.getResetId());
+        if (updatedRows == 0) {
+            throw new BadRequestException("Password reset token has already been used");
+        }
+
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         appUserRepository.save(user);
-
-        resetToken.setUsed(true);
-        passwordResetTokenRepository.save(resetToken);
 
         refreshTokenRepository.revokeAllActiveByUserId(user.getUserId());
         log.info("Password reset completed for userId={}", user.getUserId());
