@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS form_question (
     reworded_text           TEXT         NULL,
     PRIMARY KEY (form_question_id),
     CONSTRAINT fk_form_question_form FOREIGN KEY (form_id) REFERENCES survey_form (form_id) ON DELETE CASCADE,
+    CONSTRAINT fk_form_question_question FOREIGN KEY (question_id) REFERENCES question (question_id),
     INDEX idx_form_question_form_order (form_id, sort_order),
     INDEX idx_form_question_question (question_id)
 );
