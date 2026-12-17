@@ -88,7 +88,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public LoginResult refresh(String rawRefreshToken) {
         if (!StringUtils.hasText(rawRefreshToken)) {
             throw new InvalidCredentialsException("Invalid or missing refresh token");
