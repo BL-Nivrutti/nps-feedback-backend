@@ -29,11 +29,19 @@ public final class MasterDataDto {
             Integer learnerCount) {
     }
 
+    public record MentorDto(String mentorId, String name, String email, List<Long> labIds) {
+    }
+
+    public record LearnerDto(String learnerId, String name, String email, Long labId) {
+    }
+
     public record MasterDataSnapshot(
             List<CoeDto> coes,
             List<LabTypeDto> labTypes,
             List<AcademicYearDto> academicYears,
             List<SemesterDto> semesters,
-            List<LabDto> labs) {
+            List<LabDto> labs,
+            List<MentorDto> mentors,
+            List<LearnerDto> learners) {
     }
 }
