@@ -1,5 +1,6 @@
 package com.bridgelabz.nps_feedback_backend.integration;
 
+import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.FormQuestion;
 import com.bridgelabz.nps_feedback_backend.entity.Question;
@@ -58,6 +59,9 @@ class SurveyFormPart2IntegrationTest {
 
     @Autowired
     private FormQuestionRepository formQuestionRepository;
+
+    @Autowired
+    private MasterDataClient masterDataClient;
 
     @Test
     void fullSurveyFormLifecycleProcessingSpecAssignmentAndRenderWorkAgainstMysql() throws Exception {
@@ -237,6 +241,7 @@ class SurveyFormPart2IntegrationTest {
                 .andExpect(jsonPath("$.data[0].labCode").value("B1P1"));
 
         // Unassigned labs in scope should now exclude 1001 & 1002
+        int expectedUnassigned = masterDataClient.getLabsByScope(104L, 1L, 3L, 3L).size() - 2;
         mockMvc.perform(get("/forms/unassigned-labs")
                         .with(user(superPrincipal))
                         .param("coeId", "104")
@@ -244,7 +249,7 @@ class SurveyFormPart2IntegrationTest {
                         .param("academicYearId", "3")
                         .param("semesterId", "3"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(2)));
+                .andExpect(jsonPath("$.data", hasSize(expectedUnassigned)));
 
         // Unassign 1002
         mockMvc.perform(delete("/forms/{id}/assignments/{labId}", form.getFormId(), 1002L)
