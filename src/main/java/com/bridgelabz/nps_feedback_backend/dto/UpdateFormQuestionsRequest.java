@@ -19,5 +19,5 @@ public class UpdateFormQuestionsRequest {
 
     @NotNull(message = "Questions list is required")
     @Valid
-    private List<FormQuestionItemRequest> questions;
+    private List<@NotNull(message = "Question item cannot be null") FormQuestionItemRequest> questions;
 }
