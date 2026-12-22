@@ -34,6 +34,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.Optional;
@@ -72,6 +73,9 @@ class SurveyFormServiceImplTest {
     @Mock
     private FormWaveStatusLookup formWaveStatusLookup;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private SurveyFormServiceImpl surveyFormService;
 
     @BeforeEach
@@ -84,7 +88,8 @@ class SurveyFormServiceImplTest {
                 appUserRepository,
                 masterDataClient,
                 coeScopeGuard,
-                formWaveStatusLookup
+                formWaveStatusLookup,
+                eventPublisher
         );
     }
 

@@ -13,6 +13,7 @@ import com.bridgelabz.nps_feedback_backend.entity.Question;
 import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
+import com.bridgelabz.nps_feedback_backend.event.SurveyFormChangedEvent;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenAccessException;
@@ -28,6 +29,7 @@ import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import com.bridgelabz.nps_feedback_backend.service.FormWaveStatusLookup;
 import com.bridgelabz.nps_feedback_backend.service.SurveyFormService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -52,6 +54,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     private final MasterDataClient masterDataClient;
     private final CoeScopeGuard coeScopeGuard;
     private final FormWaveStatusLookup formWaveStatusLookup;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -147,7 +150,9 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             form.setDescription(request.getDescription().trim());
         }
 
-        return toResponse(surveyFormRepository.save(form));
+        SurveyForm saved = surveyFormRepository.save(form);
+        eventPublisher.publishEvent(new SurveyFormChangedEvent(saved.getFormId()));
+        return toResponse(saved);
     }
 
     @Override
@@ -195,6 +200,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 formQuestionRepository.deleteAll(existingMappings);
                 formQuestionRepository.flush();
             }
+            eventPublisher.publishEvent(new SurveyFormChangedEvent(form.getFormId()));
             return List.of();
         }
 
@@ -272,6 +278,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
         }
 
         List<FormQuestion> saved = formQuestionRepository.saveAll(toSave);
+        eventPublisher.publishEvent(new SurveyFormChangedEvent(form.getFormId()));
         return saved.stream()
                 .map(fq -> toFormQuestionResponse(fq, questionMap.get(fq.getQuestionId())))
                 .toList();

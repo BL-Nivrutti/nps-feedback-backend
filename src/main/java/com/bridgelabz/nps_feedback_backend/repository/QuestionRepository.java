@@ -28,6 +28,13 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
 	@Query("""
 		SELECT DISTINCT q FROM Question q
 		LEFT JOIN FETCH q.options
+		WHERE q.questionId IN :questionIds
+		""")
+	List<Question> findAllByQuestionIdInWithOptions(@Param("questionIds") Collection<Long> questionIds);
+
+	@Query("""
+		SELECT DISTINCT q FROM Question q
+		LEFT JOIN FETCH q.options
 		WHERE q.bank.bankId = :bankId
 		  AND (:includeArchived = true OR q.archived = false)
 		  AND (:type IS NULL OR q.type = :type)
