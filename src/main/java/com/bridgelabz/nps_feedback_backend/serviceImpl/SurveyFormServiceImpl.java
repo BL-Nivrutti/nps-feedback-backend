@@ -2,32 +2,50 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
 import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyFormRequest;
+import com.bridgelabz.nps_feedback_backend.dto.FormQuestionItemRequest;
+import com.bridgelabz.nps_feedback_backend.dto.FormQuestionResponse;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyFormResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UpdateFormQuestionsRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UpdateSurveyFormRequest;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.entity.FormQuestion;
+import com.bridgelabz.nps_feedback_backend.entity.Question;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
+import com.bridgelabz.nps_feedback_backend.exception.ForbiddenAccessException;
 import com.bridgelabz.nps_feedback_backend.exception.InvalidCredentialsException;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.FormQuestionRepository;
+import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
+import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
 import com.bridgelabz.nps_feedback_backend.service.SurveyFormService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class SurveyFormServiceImpl implements SurveyFormService {
 
     private final SurveyFormRepository surveyFormRepository;
+    private final FormQuestionRepository formQuestionRepository;
+    private final QuestionRepository questionRepository;
     private final SurveyAssignmentRepository surveyAssignmentRepository;
     private final AppUserRepository appUserRepository;
     private final MasterDataClient masterDataClient;
@@ -128,6 +146,123 @@ public class SurveyFormServiceImpl implements SurveyFormService {
         }
 
         return toResponse(surveyFormRepository.save(form));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FormQuestionResponse> getFormQuestions(Long formId) {
+        SurveyForm form = findAccessibleForm(formId);
+        List<FormQuestion> mappings = formQuestionRepository.findByFormFormIdOrderBySortOrderAsc(form.getFormId());
+        if (mappings.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> questionIds = mappings.stream()
+                .map(FormQuestion::getQuestionId)
+                .distinct()
+                .toList();
+        Map<Long, Question> questionMap = questionRepository.findAllByIdWithBank(questionIds).stream()
+                .collect(Collectors.toMap(Question::getQuestionId, Function.identity()));
+
+        return mappings.stream()
+                .map(fq -> toFormQuestionResponse(fq, questionMap.get(fq.getQuestionId())))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public List<FormQuestionResponse> updateFormQuestions(Long formId, UpdateFormQuestionsRequest request) {
+        SurveyForm form = findAccessibleForm(formId);
+
+        if (form.getStatus() == FormStatus.RETIRED) {
+            throw new BadRequestException("Retired survey form cannot be edited");
+        }
+
+        List<FormQuestionItemRequest> items = request.getQuestions();
+        if (items == null || items.isEmpty()) {
+            formQuestionRepository.deleteByFormFormId(form.getFormId());
+            formQuestionRepository.flush();
+            return List.of();
+        }
+
+        Set<Long> seenIds = new HashSet<>();
+        List<Long> requestedIds = new ArrayList<>(items.size());
+        for (FormQuestionItemRequest item : items) {
+            if (!seenIds.add(item.getQuestionId())) {
+                throw new BadRequestException("Duplicate questionId in request: " + item.getQuestionId());
+            }
+            requestedIds.add(item.getQuestionId());
+        }
+
+        Map<Long, Question> questionMap = questionRepository.findAllByIdWithBank(requestedIds).stream()
+                .collect(Collectors.toMap(Question::getQuestionId, Function.identity()));
+
+        CustomUserDetails currentUser = coeScopeGuard.getCurrentUser();
+        boolean isSuperAdmin = coeScopeGuard.isSuperAdmin();
+
+        for (Long qId : requestedIds) {
+            Question question = questionMap.get(qId);
+            if (question == null) {
+                throw new BadRequestException("Question not found with id: " + qId);
+            }
+            QuestionBank bank = question.getBank();
+            if (question.isArchived() || bank.isArchived()) {
+                throw new BadRequestException("Archived question or bank cannot be added: " + qId);
+            }
+            if (!canUserSeeBank(isSuperAdmin, currentUser.getCoeId(), bank)) {
+                throw new ForbiddenAccessException(
+                        "Access denied: question " + qId + " belongs to a bank you cannot access");
+            }
+        }
+
+        formQuestionRepository.deleteByFormFormId(form.getFormId());
+        formQuestionRepository.flush();
+
+        List<FormQuestion> toSave = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            FormQuestionItemRequest item = items.get(i);
+            String trimmedReword = StringUtils.hasText(item.getRewordedText())
+                    ? item.getRewordedText().trim()
+                    : null;
+            toSave.add(FormQuestion.builder()
+                    .form(form)
+                    .questionId(item.getQuestionId())
+                    .sortOrder(i + 1)
+                    .isRequired(item.getIsRequired() != null ? item.getIsRequired() : Boolean.TRUE)
+                    .rewordedText(trimmedReword)
+                    .build());
+        }
+
+        List<FormQuestion> saved = formQuestionRepository.saveAll(toSave);
+        return saved.stream()
+                .map(fq -> toFormQuestionResponse(fq, questionMap.get(fq.getQuestionId())))
+                .toList();
+    }
+
+    private boolean canUserSeeBank(boolean isSuperAdmin, Long userCoeId, QuestionBank bank) {
+        if (isSuperAdmin || bank.getCoeId() == null) {
+            return true;
+        }
+        return userCoeId != null && bank.getCoeId().equals(userCoeId);
+    }
+
+    private FormQuestionResponse toFormQuestionResponse(FormQuestion fq, Question question) {
+        String originalText = question != null ? question.getText() : null;
+        String effectiveText = StringUtils.hasText(fq.getRewordedText()) ? fq.getRewordedText() : originalText;
+        return FormQuestionResponse.builder()
+                .formQuestionId(fq.getFormQuestionId())
+                .formId(fq.getForm().getFormId())
+                .questionId(fq.getQuestionId())
+                .bankId(question != null ? question.getBank().getBankId() : null)
+                .code(question != null ? question.getCode() : null)
+                .originalText(originalText)
+                .rewordedText(fq.getRewordedText())
+                .effectiveText(effectiveText)
+                .type(question != null ? question.getType() : null)
+                .nps(question != null && question.isNps())
+                .sortOrder(fq.getSortOrder())
+                .isRequired(fq.getIsRequired())
+                .build();
     }
 
     private SurveyForm findAccessibleForm(Long formId) {

@@ -2,7 +2,9 @@ package com.bridgelabz.nps_feedback_backend.controller;
 
 import com.bridgelabz.nps_feedback_backend.dto.CommonDto;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyFormRequest;
+import com.bridgelabz.nps_feedback_backend.dto.FormQuestionResponse;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyFormResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UpdateFormQuestionsRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UpdateSurveyFormRequest;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
 import com.bridgelabz.nps_feedback_backend.service.SurveyFormService;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -63,5 +66,21 @@ public class SurveyFormController {
             @PathVariable Long formId,
             @Valid @RequestBody UpdateSurveyFormRequest request) {
         return ResponseEntity.ok(CommonDto.success("Survey form updated successfully", surveyFormService.updateForm(formId, request)));
+    }
+
+    @GetMapping("/{formId}/questions")
+    @Operation(summary = "Get form questions", description = "Returns ordered questions mapped to the survey form.")
+    public ResponseEntity<CommonDto<List<FormQuestionResponse>>> getFormQuestions(@PathVariable Long formId) {
+        return ResponseEntity.ok(CommonDto.success(
+                "Form questions fetched successfully", surveyFormService.getFormQuestions(formId)));
+    }
+
+    @PutMapping("/{formId}/questions")
+    @Operation(summary = "Replace form questions", description = "Replaces ordered bank questions on a survey form with required flags and optional reworded text. Rejects questions from banks the user cannot see.")
+    public ResponseEntity<CommonDto<List<FormQuestionResponse>>> updateFormQuestions(
+            @PathVariable Long formId,
+            @Valid @RequestBody UpdateFormQuestionsRequest request) {
+        return ResponseEntity.ok(CommonDto.success(
+                "Form questions updated successfully", surveyFormService.updateFormQuestions(formId, request)));
     }
 }

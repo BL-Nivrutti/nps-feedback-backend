@@ -2,18 +2,27 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
 import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyFormRequest;
+import com.bridgelabz.nps_feedback_backend.dto.FormQuestionItemRequest;
+import com.bridgelabz.nps_feedback_backend.dto.FormQuestionResponse;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LabDto;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyFormResponse;
+import com.bridgelabz.nps_feedback_backend.dto.UpdateFormQuestionsRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UpdateSurveyFormRequest;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.entity.FormQuestion;
+import com.bridgelabz.nps_feedback_backend.entity.Question;
+import com.bridgelabz.nps_feedback_backend.entity.QuestionBank;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
+import com.bridgelabz.nps_feedback_backend.enums.QuestionType;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
 import com.bridgelabz.nps_feedback_backend.exception.ForbiddenAccessException;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.FormQuestionRepository;
+import com.bridgelabz.nps_feedback_backend.repository.QuestionRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
@@ -39,6 +48,12 @@ class SurveyFormServiceImplTest {
     private SurveyFormRepository surveyFormRepository;
 
     @Mock
+    private FormQuestionRepository formQuestionRepository;
+
+    @Mock
+    private QuestionRepository questionRepository;
+
+    @Mock
     private SurveyAssignmentRepository surveyAssignmentRepository;
 
     @Mock
@@ -56,6 +71,8 @@ class SurveyFormServiceImplTest {
     void setUp() {
         surveyFormService = new SurveyFormServiceImpl(
                 surveyFormRepository,
+                formQuestionRepository,
+                questionRepository,
                 surveyAssignmentRepository,
                 appUserRepository,
                 masterDataClient,
@@ -173,5 +190,146 @@ class SurveyFormServiceImplTest {
         assertThatThrownBy(() -> surveyFormService.updateForm(5L, new UpdateSurveyFormRequest("New", null)))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Retired");
+    }
+
+    @Test
+    void updateFormQuestionsSavesOrderedQuestionsWithRewordAndDefaultRequired() {
+        SurveyForm form = SurveyForm.builder()
+                .formId(10L).name("Sem 3").coeId(104L).status(FormStatus.DRAFT).build();
+        QuestionBank sharedBank = QuestionBank.builder().bankId(1L).coeId(null).archived(false).build();
+        QuestionBank ownBank = QuestionBank.builder().bankId(2L).coeId(104L).archived(false).build();
+        Question q1 = Question.builder()
+                .questionId(100L).bank(sharedBank).code("Q_NPS").text("Recommend?")
+                .type(QuestionType.LINEAR_SCALE).nps(true).archived(false).build();
+        Question q2 = Question.builder()
+                .questionId(200L).bank(ownBank).code("Q_CMT").text("Comments?")
+                .type(QuestionType.PARAGRAPH).nps(false).archived(false).build();
+
+        UpdateFormQuestionsRequest request = UpdateFormQuestionsRequest.builder()
+                .questions(List.of(
+                        new FormQuestionItemRequest(200L, false, "  Any extra thoughts?  "),
+                        new FormQuestionItemRequest(100L, null, "   ")
+                ))
+                .build();
+
+        when(surveyFormRepository.findById(10L)).thenReturn(Optional.of(form));
+        when(questionRepository.findAllByIdWithBank(List.of(200L, 100L))).thenReturn(List.of(q1, q2));
+        when(coeScopeGuard.getCurrentUser())
+                .thenReturn(new CustomUserDetails(2L, "coe@nps.edu", null, Role.COE_ADMIN, 104L, true));
+        when(coeScopeGuard.isSuperAdmin()).thenReturn(false);
+        when(formQuestionRepository.saveAll(any())).thenAnswer(inv -> {
+            List<FormQuestion> list = inv.getArgument(0);
+            for (int i = 0; i < list.size(); i++) {
+                list.get(i).setFormQuestionId((long) (i + 1));
+            }
+            return list;
+        });
+
+        List<FormQuestionResponse> result = surveyFormService.updateFormQuestions(10L, request);
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getQuestionId()).isEqualTo(200L);
+        assertThat(result.get(0).getSortOrder()).isEqualTo(1);
+        assertThat(result.get(0).getIsRequired()).isFalse();
+        assertThat(result.get(0).getRewordedText()).isEqualTo("Any extra thoughts?");
+        assertThat(result.get(0).getEffectiveText()).isEqualTo("Any extra thoughts?");
+
+        assertThat(result.get(1).getQuestionId()).isEqualTo(100L);
+        assertThat(result.get(1).getSortOrder()).isEqualTo(2);
+        assertThat(result.get(1).getIsRequired()).isTrue();
+        assertThat(result.get(1).getRewordedText()).isNull();
+        assertThat(result.get(1).getEffectiveText()).isEqualTo("Recommend?");
+    }
+
+    @Test
+    void updateFormQuestionsRejectsInaccessibleBankForCoeAdmin() {
+        SurveyForm form = SurveyForm.builder()
+                .formId(10L).name("Sem 3").coeId(104L).status(FormStatus.DRAFT).build();
+        QuestionBank otherBank = QuestionBank.builder().bankId(3L).coeId(101L).archived(false).build();
+        Question qOther = Question.builder()
+                .questionId(300L).bank(otherBank).code("Q_OTHER").text("Other CoE")
+                .type(QuestionType.SHORT_TEXT).archived(false).build();
+
+        UpdateFormQuestionsRequest request = UpdateFormQuestionsRequest.builder()
+                .questions(List.of(new FormQuestionItemRequest(300L, true, null)))
+                .build();
+
+        when(surveyFormRepository.findById(10L)).thenReturn(Optional.of(form));
+        when(questionRepository.findAllByIdWithBank(List.of(300L))).thenReturn(List.of(qOther));
+        when(coeScopeGuard.getCurrentUser())
+                .thenReturn(new CustomUserDetails(2L, "coe@nps.edu", null, Role.COE_ADMIN, 104L, true));
+        when(coeScopeGuard.isSuperAdmin()).thenReturn(false);
+
+        assertThatThrownBy(() -> surveyFormService.updateFormQuestions(10L, request))
+                .isInstanceOf(ForbiddenAccessException.class)
+                .hasMessageContaining("300");
+    }
+
+    @Test
+    void updateFormQuestionsRejectsDuplicateMissingArchivedAndRetired() {
+        SurveyForm retired = SurveyForm.builder()
+                .formId(5L).name("Old").coeId(104L).status(FormStatus.RETIRED).build();
+        when(surveyFormRepository.findById(5L)).thenReturn(Optional.of(retired));
+
+        assertThatThrownBy(() -> surveyFormService.updateFormQuestions(
+                5L, new UpdateFormQuestionsRequest(List.of())))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Retired");
+
+        SurveyForm draft = SurveyForm.builder()
+                .formId(10L).name("Draft").coeId(104L).status(FormStatus.DRAFT).build();
+        when(surveyFormRepository.findById(10L)).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> surveyFormService.updateFormQuestions(
+                10L, new UpdateFormQuestionsRequest(List.of(
+                        new FormQuestionItemRequest(100L, true, null),
+                        new FormQuestionItemRequest(100L, false, null)))))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Duplicate");
+
+        when(questionRepository.findAllByIdWithBank(List.of(999L))).thenReturn(List.of());
+        when(coeScopeGuard.getCurrentUser())
+                .thenReturn(new CustomUserDetails(1L, "super@nps.edu", null, Role.SUPER_ADMIN, null, true));
+        when(coeScopeGuard.isSuperAdmin()).thenReturn(true);
+
+        assertThatThrownBy(() -> surveyFormService.updateFormQuestions(
+                10L, new UpdateFormQuestionsRequest(List.of(new FormQuestionItemRequest(999L, true, null)))))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("not found");
+
+        QuestionBank activeBank = QuestionBank.builder().bankId(1L).coeId(null).archived(false).build();
+        Question archivedQ = Question.builder()
+                .questionId(500L).bank(activeBank).code("Q_ARC").text("Old Q")
+                .type(QuestionType.SHORT_TEXT).archived(true).build();
+        when(questionRepository.findAllByIdWithBank(List.of(500L))).thenReturn(List.of(archivedQ));
+
+        assertThatThrownBy(() -> surveyFormService.updateFormQuestions(
+                10L, new UpdateFormQuestionsRequest(List.of(new FormQuestionItemRequest(500L, true, null)))))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Archived");
+    }
+
+    @Test
+    void getFormQuestionsReturnsOrderedMappings() {
+        SurveyForm form = SurveyForm.builder()
+                .formId(10L).name("Sem 3").coeId(104L).status(FormStatus.DRAFT).build();
+        QuestionBank sharedBank = QuestionBank.builder().bankId(1L).coeId(null).archived(false).build();
+        Question q1 = Question.builder()
+                .questionId(100L).bank(sharedBank).code("Q_NPS").text("Recommend?")
+                .type(QuestionType.LINEAR_SCALE).nps(true).archived(false).build();
+        FormQuestion fq1 = FormQuestion.builder()
+                .formQuestionId(11L).form(form).questionId(100L).sortOrder(1).isRequired(true).rewordedText("Rate us").build();
+
+        when(surveyFormRepository.findById(10L)).thenReturn(Optional.of(form));
+        when(formQuestionRepository.findByFormFormIdOrderBySortOrderAsc(10L)).thenReturn(List.of(fq1));
+        when(questionRepository.findAllByIdWithBank(List.of(100L))).thenReturn(List.of(q1));
+
+        List<FormQuestionResponse> result = surveyFormService.getFormQuestions(10L);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getFormQuestionId()).isEqualTo(11L);
+        assertThat(result.get(0).getOriginalText()).isEqualTo("Recommend?");
+        assertThat(result.get(0).getEffectiveText()).isEqualTo("Rate us");
+        assertThat(result.get(0).isNps()).isTrue();
     }
 }
