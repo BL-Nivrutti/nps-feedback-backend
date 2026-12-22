@@ -331,13 +331,13 @@ class AuthServiceImplTest {
 
         when(passwordResetTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(rawToken)))
                 .thenReturn(Optional.of(resetToken));
+        when(passwordResetTokenRepository.markUsedIfUnused(1L)).thenReturn(1);
 
         authService.resetPassword(new ResetPasswordRequest(rawToken, "NewPass#123"));
 
         assertThat(passwordEncoder.matches("NewPass#123", user.getPasswordHash())).isTrue();
-        assertThat(resetToken.getUsed()).isTrue();
         verify(appUserRepository).save(user);
-        verify(passwordResetTokenRepository).save(resetToken);
+        verify(passwordResetTokenRepository).markUsedIfUnused(1L);
         verify(refreshTokenRepository).revokeAllActiveByUserId(2L);
     }
 

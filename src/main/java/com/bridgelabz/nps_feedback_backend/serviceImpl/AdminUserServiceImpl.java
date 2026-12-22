@@ -1,5 +1,6 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.AdminUserResponse;
 import com.bridgelabz.nps_feedback_backend.dto.CreateAdminUserRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UpdateAdminUserRequest;
@@ -31,6 +32,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
+    private final MasterDataClient masterDataClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -125,8 +127,15 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     private void validateRoleAndCoeId(Role role, Long coeId) {
-        if (role == Role.COE_ADMIN && coeId == null) {
-            throw new BadRequestException("coeId is required for COE_ADMIN");
+        if (role == Role.COE_ADMIN) {
+            if (coeId == null) {
+                throw new BadRequestException("coeId is required for COE_ADMIN");
+            }
+            boolean validCoe = masterDataClient.getCoes().stream()
+                    .anyMatch(coe -> coe.coeId().equals(coeId));
+            if (!validCoe) {
+                throw new BadRequestException("Invalid coeId: " + coeId);
+            }
         }
         if (role == Role.SUPER_ADMIN && coeId != null) {
             throw new BadRequestException("coeId must not be set for SUPER_ADMIN");

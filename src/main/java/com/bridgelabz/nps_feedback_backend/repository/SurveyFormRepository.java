@@ -26,6 +26,9 @@ public interface SurveyFormRepository extends JpaRepository<SurveyForm, Long> {
     List<SurveyForm> findAllByCoeIdAndLabTypeIdAndAcademicYearIdAndSemesterIdAndStatus(
             Long coeId, Long labTypeId, Long academicYearId, Long semesterId, FormStatus status);
 
+    List<SurveyForm> findByCoeIdAndLabTypeIdAndAcademicYearIdAndSemesterIdOrderByVersionDesc(
+            Long coeId, Long labTypeId, Long academicYearId, Long semesterId);
+
     @Query("""
             SELECT COALESCE(MAX(f.version), 0) FROM SurveyForm f
             WHERE f.coeId = :coeId
