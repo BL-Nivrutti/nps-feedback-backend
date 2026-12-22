@@ -83,4 +83,19 @@ public class SurveyFormController {
         return ResponseEntity.ok(CommonDto.success(
                 "Form questions updated successfully", surveyFormService.updateFormQuestions(formId, request)));
     }
+
+    @PostMapping("/{formId}/versions")
+    @Operation(summary = "Create new form version", description = "Creates a DRAFT v+1 copy of the form and its question mappings, preserving parentFormQuestionId lineage for wave comparison.")
+    public ResponseEntity<CommonDto<SurveyFormResponse>> createNewVersion(@PathVariable Long formId) {
+        SurveyFormResponse created = surveyFormService.createNewVersion(formId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(CommonDto.success("New survey form version created successfully", created));
+    }
+
+    @GetMapping("/{formId}/versions")
+    @Operation(summary = "List form versions", description = "Lists all versions of the survey form within the same scope, newest first.")
+    public ResponseEntity<CommonDto<List<SurveyFormResponse>>> listFormVersions(@PathVariable Long formId) {
+        return ResponseEntity.ok(CommonDto.success(
+                "Survey form versions fetched successfully", surveyFormService.listFormVersions(formId)));
+    }
 }

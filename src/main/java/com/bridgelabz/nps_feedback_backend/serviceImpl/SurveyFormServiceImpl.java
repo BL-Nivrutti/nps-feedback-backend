@@ -25,6 +25,7 @@ import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
 import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
+import com.bridgelabz.nps_feedback_backend.service.FormWaveStatusLookup;
 import com.bridgelabz.nps_feedback_backend.service.SurveyFormService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -50,6 +51,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     private final AppUserRepository appUserRepository;
     private final MasterDataClient masterDataClient;
     private final CoeScopeGuard coeScopeGuard;
+    private final FormWaveStatusLookup formWaveStatusLookup;
 
     @Override
     @Transactional(readOnly = true)
@@ -178,10 +180,21 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             throw new BadRequestException("Retired survey form cannot be edited");
         }
 
+        List<FormQuestion> existingMappings = formQuestionRepository.findByFormFormIdOrderBySortOrderAsc(form.getFormId());
+        Map<Long, FormQuestion> existingByQuestionId = existingMappings.stream()
+                .collect(Collectors.toMap(FormQuestion::getQuestionId, Function.identity(), (a, b) -> a));
+        boolean hasReleasedWave = formWaveStatusLookup.hasReleasedWave(form.getFormId());
+
         List<FormQuestionItemRequest> items = request.getQuestions();
         if (items == null || items.isEmpty()) {
-            formQuestionRepository.deleteByFormFormId(form.getFormId());
-            formQuestionRepository.flush();
+            if (hasReleasedWave && !existingMappings.isEmpty()) {
+                throw new ConflictException(
+                        "Cannot remove existing questions after a wave has been released. Create a new version instead.");
+            }
+            if (!existingMappings.isEmpty()) {
+                formQuestionRepository.deleteAll(existingMappings);
+                formQuestionRepository.flush();
+            }
             return List.of();
         }
 
@@ -192,6 +205,17 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 throw new BadRequestException("Duplicate questionId in request: " + item.getQuestionId());
             }
             requestedIds.add(item.getQuestionId());
+        }
+
+        if (hasReleasedWave) {
+            List<Long> removedIds = existingByQuestionId.keySet().stream()
+                    .filter(existingQId -> !seenIds.contains(existingQId))
+                    .toList();
+            if (!removedIds.isEmpty()) {
+                throw new ConflictException(
+                        "Cannot delete or replace existing questions after a wave has been released (missing questionIds: "
+                                + removedIds + "). Only rewording, required/optional changes, reordering, and adding new questions are allowed.");
+            }
         }
 
         Map<Long, Question> questionMap = questionRepository.findAllByIdWithBank(requestedIds).stream()
@@ -215,8 +239,13 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             }
         }
 
-        formQuestionRepository.deleteByFormFormId(form.getFormId());
-        formQuestionRepository.flush();
+        List<FormQuestion> toRemove = existingMappings.stream()
+                .filter(existing -> !seenIds.contains(existing.getQuestionId()))
+                .toList();
+        if (!toRemove.isEmpty()) {
+            formQuestionRepository.deleteAll(toRemove);
+            formQuestionRepository.flush();
+        }
 
         List<FormQuestion> toSave = new ArrayList<>(items.size());
         for (int i = 0; i < items.size(); i++) {
@@ -224,18 +253,93 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             String trimmedReword = StringUtils.hasText(item.getRewordedText())
                     ? item.getRewordedText().trim()
                     : null;
-            toSave.add(FormQuestion.builder()
-                    .form(form)
-                    .questionId(item.getQuestionId())
-                    .sortOrder(i + 1)
-                    .isRequired(item.getIsRequired() != null ? item.getIsRequired() : Boolean.TRUE)
-                    .rewordedText(trimmedReword)
-                    .build());
+            Boolean required = item.getIsRequired() != null ? item.getIsRequired() : Boolean.TRUE;
+            FormQuestion existing = existingByQuestionId.get(item.getQuestionId());
+            if (existing != null) {
+                existing.setSortOrder(i + 1);
+                existing.setIsRequired(required);
+                existing.setRewordedText(trimmedReword);
+                toSave.add(existing);
+            } else {
+                toSave.add(FormQuestion.builder()
+                        .form(form)
+                        .questionId(item.getQuestionId())
+                        .sortOrder(i + 1)
+                        .isRequired(required)
+                        .rewordedText(trimmedReword)
+                        .build());
+            }
         }
 
         List<FormQuestion> saved = formQuestionRepository.saveAll(toSave);
         return saved.stream()
                 .map(fq -> toFormQuestionResponse(fq, questionMap.get(fq.getQuestionId())))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public SurveyFormResponse createNewVersion(Long formId) {
+        SurveyForm source = findAccessibleForm(formId);
+
+        if (source.getStatus() == FormStatus.RETIRED) {
+            throw new BadRequestException("Cannot create a new version from a retired survey form");
+        }
+
+        Long currentUserId = coeScopeGuard.getCurrentUser().getUserId();
+        AppUser creator = appUserRepository.findById(currentUserId)
+                .orElseThrow(() -> new InvalidCredentialsException("Authenticated user not found"));
+
+        int nextVersion = surveyFormRepository.findMaxVersionByScope(
+                source.getCoeId(),
+                source.getLabTypeId(),
+                source.getAcademicYearId(),
+                source.getSemesterId()) + 1;
+
+        SurveyForm nextForm = SurveyForm.builder()
+                .name(source.getName())
+                .description(source.getDescription())
+                .coeId(source.getCoeId())
+                .labTypeId(source.getLabTypeId())
+                .academicYearId(source.getAcademicYearId())
+                .semesterId(source.getSemesterId())
+                .version(nextVersion)
+                .status(FormStatus.DRAFT)
+                .processingSpecJson(source.getProcessingSpecJson())
+                .createdBy(creator)
+                .build();
+
+        SurveyForm savedForm = surveyFormRepository.save(nextForm);
+
+        List<FormQuestion> sourceMappings = formQuestionRepository.findByFormFormIdOrderBySortOrderAsc(source.getFormId());
+        if (!sourceMappings.isEmpty()) {
+            List<FormQuestion> copiedMappings = sourceMappings.stream()
+                    .map(sq -> FormQuestion.builder()
+                            .form(savedForm)
+                            .questionId(sq.getQuestionId())
+                            .parentFormQuestionId(sq.getFormQuestionId())
+                            .sortOrder(sq.getSortOrder())
+                            .isRequired(sq.getIsRequired())
+                            .rewordedText(sq.getRewordedText())
+                            .build())
+                    .toList();
+            formQuestionRepository.saveAll(copiedMappings);
+        }
+
+        return toResponse(savedForm);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SurveyFormResponse> listFormVersions(Long formId) {
+        SurveyForm form = findAccessibleForm(formId);
+        return surveyFormRepository.findByCoeIdAndLabTypeIdAndAcademicYearIdAndSemesterIdOrderByVersionDesc(
+                        form.getCoeId(),
+                        form.getLabTypeId(),
+                        form.getAcademicYearId(),
+                        form.getSemesterId())
+                .stream()
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -253,6 +357,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 .formQuestionId(fq.getFormQuestionId())
                 .formId(fq.getForm().getFormId())
                 .questionId(fq.getQuestionId())
+                .parentFormQuestionId(fq.getParentFormQuestionId())
                 .bankId(question != null ? question.getBank().getBankId() : null)
                 .code(question != null ? question.getCode() : null)
                 .originalText(originalText)

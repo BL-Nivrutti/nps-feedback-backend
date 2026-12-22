@@ -15,6 +15,7 @@ public class FormQuestionResponse {
     private Long formQuestionId;
     private Long formId;
     private Long questionId;
+    private Long parentFormQuestionId;
     private Long bankId;
     private String code;
     private String originalText;

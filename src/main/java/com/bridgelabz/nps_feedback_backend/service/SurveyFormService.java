@@ -27,4 +27,8 @@ public interface SurveyFormService {
     List<FormQuestionResponse> getFormQuestions(Long formId);
 
     List<FormQuestionResponse> updateFormQuestions(Long formId, UpdateFormQuestionsRequest request);
+
+    SurveyFormResponse createNewVersion(Long formId);
+
+    List<SurveyFormResponse> listFormVersions(Long formId);
 }
