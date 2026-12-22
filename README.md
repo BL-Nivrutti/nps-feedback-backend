@@ -2490,3 +2490,9 @@ The Question Bank module can be considered tested when:
 - JSON and CSV bulk imports work correctly.
 - Dry-run imports do not persist data.
 - Error responses contain the expected status and error information.
+
+---
+
+# 18. Survey Form Module (`FORM-BE-05` to `FORM-BE-08`)
+
+For complete **Survey Form Module (Part 2)** architecture, role rules, and Postman API testing documentation (Publish/Retire, Processing Spec, Super Admin Lab Assignments, and Cached Render Payload), see [SURVEY_FORM_API_README.md](SURVEY_FORM_API_README.md).
