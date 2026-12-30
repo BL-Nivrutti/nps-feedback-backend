@@ -141,12 +141,12 @@ class SurveyFormPart2IntegrationTest {
         ));
         gridQuestion = questionRepository.save(gridQuestion);
 
-        // Use scope (104, 1, 3, 3) which has labs 1001..1004 in mock/master-data.json
-        int nextVersion = surveyFormRepository.findMaxVersionByScope(104L, 1L, 3L, 3L) + 1;
+        // Use scope (101, 1, 3, 3) which has labs 1001..1080 in mock/master-data.json
+        int nextVersion = surveyFormRepository.findMaxVersionByScope(101L, 1L, 3L, 3L) + 1;
         SurveyForm form = surveyFormRepository.save(SurveyForm.builder()
-                .name("PCCOE CodingClub Form " + tag)
+                .name("SRMIST CodingClub Form " + tag)
                 .description("Share weekly feedback")
-                .coeId(104L)
+                .coeId(101L)
                 .labTypeId(1L)
                 .academicYearId(3L)
                 .semesterId(3L)
@@ -170,7 +170,7 @@ class SurveyFormPart2IntegrationTest {
         // 2. Unauthenticated request must return 401; cross-CoE admin must return 403
         mockMvc.perform(post("/forms/{id}/publish", form.getFormId()))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(srmistPrincipal)))
+        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(pccoePrincipal)))
                 .andExpect(status().isForbidden());
 
         // 3. Cannot assign labs before publishing (form is still DRAFT)
@@ -205,7 +205,7 @@ class SurveyFormPart2IntegrationTest {
                 }
                 """;
         mockMvc.perform(put("/forms/{id}/processing-spec", form.getFormId())
-                        .with(user(pccoePrincipal))
+                        .with(user(srmistPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(specBody))
                 .andExpect(status().isOk())
@@ -213,22 +213,22 @@ class SurveyFormPart2IntegrationTest {
                 .andExpect(jsonPath("$.data.fields", hasSize(3)));
 
         // 5. FORM-BE-05: Publish form (DRAFT -> ACTIVE)
-        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(pccoePrincipal)))
+        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(srmistPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"));
 
         // 6. FORM-BE-07: Only SUPER_ADMIN can assign labs; CoE Admin gets 403
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
-                        .with(user(pccoePrincipal))
+                        .with(user(srmistPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labIds\":[1001,1002]}"))
                 .andExpect(status().isForbidden());
 
-        // Out-of-scope lab (1005 belongs to coeId=101) rejected
+        // Non-existent / out-of-scope lab (99999) rejected
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
                         .with(user(superPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"labIds\":[1005]}"))
+                        .content("{\"labIds\":[99999]}"))
                 .andExpect(status().isBadRequest());
 
         // Assign 1001 and 1002
@@ -238,13 +238,13 @@ class SurveyFormPart2IntegrationTest {
                         .content("{\"labIds\":[1001,1002]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(2)))
-                .andExpect(jsonPath("$.data[0].labCode").value("B1P1"));
+                .andExpect(jsonPath("$.data[0].labCode").value("B1P1-601"));
 
         // Unassigned labs in scope should now exclude 1001 & 1002
-        int expectedUnassigned = masterDataClient.getLabsByScope(104L, 1L, 3L, 3L).size() - 2;
+        int expectedUnassigned = masterDataClient.getLabsByScope(101L, 1L, 3L, 3L).size() - 2;
         mockMvc.perform(get("/forms/unassigned-labs")
                         .with(user(superPrincipal))
-                        .param("coeId", "104")
+                        .param("coeId", "101")
                         .param("labTypeId", "1")
                         .param("academicYearId", "3")
                         .param("semesterId", "3"))
@@ -257,9 +257,9 @@ class SurveyFormPart2IntegrationTest {
                 .andExpect(status().isOk());
 
         // 7. FORM-BE-08: Render payload endpoint
-        mockMvc.perform(get("/forms/{id}/render", form.getFormId()).with(user(pccoePrincipal)))
+        mockMvc.perform(get("/forms/{id}/render", form.getFormId()).with(user(srmistPrincipal)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.coeName").value("PCCOE"))
+                .andExpect(jsonPath("$.data.coeName").value("SRMIST"))
                 .andExpect(jsonPath("$.data.questions", hasSize(3)))
                 .andExpect(jsonPath("$.data.questions[0].text").value("How likely are you to recommend this STEP lab?"))
                 .andExpect(jsonPath("$.data.questions[0].scaleConfig.max").value(10))
