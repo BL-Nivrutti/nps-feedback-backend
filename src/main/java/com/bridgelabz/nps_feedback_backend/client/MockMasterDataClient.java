@@ -17,7 +17,12 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 
 @Service
@@ -27,10 +32,20 @@ public class MockMasterDataClient extends AbstractMasterDataClient {
 
     private static final String MOCK_DATA_PATH = "mock/master-data.json";
 
+    private record ScopeKey(Long coeId, Long labTypeId, Long academicYearId, Long semesterId) {}
+
     private final MasterDataSnapshot snapshot;
+    private final Map<Long, LabDto> labsById;
+    private final Map<Long, List<MentorDto>> mentorsByLabId;
+    private final Map<Long, List<LearnerDto>> learnersByLabId;
+    private final Map<ScopeKey, List<LabDto>> labsByFullScope;
 
     public MockMasterDataClient(ObjectMapper objectMapper) {
         this.snapshot = loadSnapshot(objectMapper);
+        this.labsById = buildLabsById(snapshot.labs());
+        this.mentorsByLabId = buildMentorsByLabId(snapshot.mentors());
+        this.learnersByLabId = buildLearnersByLabId(snapshot.learners());
+        this.labsByFullScope = buildLabsByFullScope(snapshot.labs());
         log.info("Loaded mock master data: {} CoEs, {} labTypes, {} academicYears, {} semesters, {} labs",
                 snapshot.coes().size(),
                 snapshot.labTypes().size(),
@@ -60,6 +75,38 @@ public class MockMasterDataClient extends AbstractMasterDataClient {
     }
 
     @Override
+    public List<MentorDto> getMentorsByLab(Long labId) {
+        if (labId == null) {
+            return List.of();
+        }
+        return mentorsByLabId.getOrDefault(labId, List.of());
+    }
+
+    @Override
+    public List<LearnerDto> getLearnersByLab(Long labId) {
+        if (labId == null) {
+            return List.of();
+        }
+        return learnersByLabId.getOrDefault(labId, List.of());
+    }
+
+    @Override
+    public List<LabDto> getLabsByScope(Long coeId, Long labTypeId, Long academicYearId, Long semesterId) {
+        if (coeId != null && labTypeId != null && academicYearId != null && semesterId != null) {
+            return labsByFullScope.getOrDefault(new ScopeKey(coeId, labTypeId, academicYearId, semesterId), List.of());
+        }
+        return super.getLabsByScope(coeId, labTypeId, academicYearId, semesterId);
+    }
+
+    @Override
+    public Optional<LabDto> getLabById(Long labId) {
+        if (labId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(labsById.get(labId));
+    }
+
+    @Override
     protected List<LabDto> labs() {
         return snapshot.labs();
     }
@@ -72,6 +119,44 @@ public class MockMasterDataClient extends AbstractMasterDataClient {
     @Override
     protected List<LearnerDto> learners() {
         return snapshot.learners();
+    }
+
+    private static Map<Long, LabDto> buildLabsById(List<LabDto> labs) {
+        Map<Long, LabDto> index = new HashMap<>(labs.size() * 2);
+        for (LabDto lab : labs) {
+            index.put(lab.labId(), lab);
+        }
+        return Collections.unmodifiableMap(index);
+    }
+
+    private static Map<Long, List<MentorDto>> buildMentorsByLabId(List<MentorDto> mentors) {
+        Map<Long, List<MentorDto>> index = new HashMap<>();
+        for (MentorDto mentor : mentors) {
+            for (Long labId : mentor.labIds()) {
+                index.computeIfAbsent(labId, k -> new ArrayList<>(1)).add(mentor);
+            }
+        }
+        index.replaceAll((k, v) -> Collections.unmodifiableList(v));
+        return Collections.unmodifiableMap(index);
+    }
+
+    private static Map<Long, List<LearnerDto>> buildLearnersByLabId(List<LearnerDto> learners) {
+        Map<Long, List<LearnerDto>> index = new HashMap<>();
+        for (LearnerDto learner : learners) {
+            index.computeIfAbsent(learner.labId(), k -> new ArrayList<>(8)).add(learner);
+        }
+        index.replaceAll((k, v) -> Collections.unmodifiableList(v));
+        return Collections.unmodifiableMap(index);
+    }
+
+    private static Map<ScopeKey, List<LabDto>> buildLabsByFullScope(List<LabDto> labs) {
+        Map<ScopeKey, List<LabDto>> index = new HashMap<>(512);
+        for (LabDto lab : labs) {
+            ScopeKey key = new ScopeKey(lab.coeId(), lab.labTypeId(), lab.academicYearId(), lab.semesterId());
+            index.computeIfAbsent(key, k -> new ArrayList<>(20)).add(lab);
+        }
+        index.replaceAll((k, v) -> Collections.unmodifiableList(v));
+        return Collections.unmodifiableMap(index);
     }
 
     private MasterDataSnapshot loadSnapshot(ObjectMapper objectMapper) {
