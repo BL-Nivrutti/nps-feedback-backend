@@ -22,6 +22,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import tools.jackson.databind.json.JsonMapper;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -159,6 +161,16 @@ class AdminUserServiceImplTest {
     }
 
     @Test
+    void updateRejectsPasswordEvenWhenUnknownFieldsAreIgnored() {
+        var mapper = JsonMapper.builder().build();
+        assertThatThrownBy(() -> mapper.readValue("""
+                {"name":"Admin","password":"test-only-value"}
+                """, UpdateAdminUserRequest.class))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Use Forgot Password");
+    }
+
+    @Test
     void updateUserRevokesTokensWhenDeactivated() {
         AppUser existing = AppUser.builder()
                 .userId(5L)
@@ -187,6 +199,7 @@ class AdminUserServiceImplTest {
 
         AdminUserResponse response = adminUserService.updateUser(5L, request, 1L);
 
+        assertThat(existing.getPasswordHash()).isEqualTo("old-hash");
         assertThat(response.getName()).isEqualTo("New Name");
         assertThat(response.getCoeId()).isEqualTo(105L);
         assertThat(response.getIsActive()).isFalse();
