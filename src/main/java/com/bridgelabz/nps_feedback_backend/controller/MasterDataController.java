@@ -31,7 +31,8 @@ public class MasterDataController {
     @GetMapping("/coes")
     @Operation(summary = "List CoEs", description = "Returns all CoEs for SUPER_ADMIN/SURVEY_ADMIN, or only own CoE for COE_ADMIN.")
     public ResponseEntity<CommonDto<List<CoeDto>>> getCoes() {
-        Long effectiveCoeId = coeScopeGuard.resolveEffectiveCoeId(null);
+        // Super Admin needs the CoE list to assign administrator accounts.
+        Long effectiveCoeId = coeScopeGuard.isSuperAdmin() ? null : coeScopeGuard.resolveEffectiveCoeId(null);
         List<CoeDto> coes = masterDataClient.getCoes().stream()
                 .filter(c -> effectiveCoeId == null || c.coeId().equals(effectiveCoeId))
                 .toList();
@@ -57,7 +58,7 @@ public class MasterDataController {
     }
 
     @GetMapping("/labs")
-    @Operation(summary = "List labs by scope", description = "Filters labs by CoE, lab type, academic year, and semester (CoE-scoped for COE_ADMIN; global for SUPER_ADMIN/SURVEY_ADMIN).")
+    @Operation(summary = "List labs by scope", description = "Filters labs by CoE, lab type, academic year, and semester (own CoE for COE_ADMIN, global for SURVEY_ADMIN).")
     public ResponseEntity<CommonDto<List<LabDto>>> getLabs(
             @RequestParam(required = false) Long coeId,
             @RequestParam(required = false) Long labTypeId,
