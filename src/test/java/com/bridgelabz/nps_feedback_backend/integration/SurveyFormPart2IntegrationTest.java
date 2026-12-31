@@ -141,15 +141,15 @@ class SurveyFormPart2IntegrationTest {
         ));
         gridQuestion = questionRepository.save(gridQuestion);
 
-        // Use scope (101, 1, 3, 3) which has labs 1001..1080 in mock/master-data.json
-        int nextVersion = surveyFormRepository.findMaxVersionByScope(101L, 1L, 3L, 3L) + 1;
+        // Use scope (101, 1, 3, 5) which has labs 1001..1080 in mock/master-data.json
+        int nextVersion = surveyFormRepository.findMaxVersionByScope(101L, 1L, 3L, 5L) + 1;
         SurveyForm form = surveyFormRepository.save(SurveyForm.builder()
                 .name("SRMIST CodingClub Form " + tag)
                 .description("Share weekly feedback")
                 .coeId(101L)
                 .labTypeId(1L)
                 .academicYearId(3L)
-                .semesterId(3L)
+                .semesterId(5L)
                 .version(nextVersion)
                 .status(FormStatus.DRAFT)
                 .createdBy(superUser)
@@ -241,13 +241,13 @@ class SurveyFormPart2IntegrationTest {
                 .andExpect(jsonPath("$.data[0].labCode").value("B1P1-601"));
 
         // Unassigned labs in scope should now exclude 1001 & 1002
-        int expectedUnassigned = masterDataClient.getLabsByScope(101L, 1L, 3L, 3L).size() - 2;
+        int expectedUnassigned = masterDataClient.getLabsByScope(101L, 1L, 3L, 5L).size() - 2;
         mockMvc.perform(get("/forms/unassigned-labs")
                         .with(user(superPrincipal))
                         .param("coeId", "101")
                         .param("labTypeId", "1")
                         .param("academicYearId", "3")
-                        .param("semesterId", "3"))
+                        .param("semesterId", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(expectedUnassigned)));
 
