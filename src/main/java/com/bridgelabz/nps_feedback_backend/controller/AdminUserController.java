@@ -35,13 +35,13 @@ public class AdminUserController {
     private final AdminUserService adminUserService;
 
     @GetMapping
-    @Operation(summary = "List admin users", description = "Returns all SUPER_ADMIN and COE_ADMIN accounts.")
+    @Operation(summary = "List admin users", description = "Returns all SUPER_ADMIN, SURVEY_ADMIN, and COE_ADMIN accounts.")
     public ResponseEntity<CommonDto<List<AdminUserResponse>>> listUsers() {
         return ResponseEntity.ok(CommonDto.success("Admin users fetched successfully", adminUserService.listUsers()));
     }
 
     @PostMapping
-    @Operation(summary = "Create admin user", description = "Creates a SUPER_ADMIN (coeId must be null) or COE_ADMIN (coeId required).")
+    @Operation(summary = "Create admin user", description = "Creates a SUPER_ADMIN (coeId must be null), SURVEY_ADMIN (coeId must be null), or COE_ADMIN (coeId required).")
     public ResponseEntity<CommonDto<AdminUserResponse>> createUser(@Valid @RequestBody CreateAdminUserRequest request) {
         AdminUserResponse created = adminUserService.createUser(request);
         return ResponseEntity.status(HttpStatus.CREATED)

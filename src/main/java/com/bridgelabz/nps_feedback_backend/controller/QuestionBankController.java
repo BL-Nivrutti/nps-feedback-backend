@@ -54,7 +54,7 @@ public class QuestionBankController {
 	@PostMapping
 	@Operation(
 		summary = "Create a question bank",
-		description = "Shared banks (coeId=null) require SUPER_ADMIN; COE_ADMIN can create banks only for their own CoE."
+		description = "Shared banks (coeId=null) require SUPER_ADMIN or SURVEY_ADMIN; COE_ADMIN can create banks only for their own CoE."
 	)
 	public ResponseEntity<BankResponse> createBank(@Valid @RequestBody BankCreateRequest request) {
 		BankResponse created = bankService.createBank(request);

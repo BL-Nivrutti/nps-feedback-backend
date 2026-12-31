@@ -228,7 +228,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 .collect(Collectors.toMap(Question::getQuestionId, Function.identity()));
 
         CustomUserDetails currentUser = coeScopeGuard.getCurrentUser();
-        boolean isSuperAdmin = coeScopeGuard.isSuperAdmin();
+        boolean hasGlobalAccess = coeScopeGuard.hasGlobalAccess();
 
         for (Long qId : requestedIds) {
             Question question = questionMap.get(qId);
@@ -239,7 +239,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             if (question.isArchived() || bank.isArchived()) {
                 throw new BadRequestException("Archived question or bank cannot be added: " + qId);
             }
-            if (!canUserSeeBank(isSuperAdmin, currentUser.getCoeId(), bank)) {
+            if (!canUserSeeBank(hasGlobalAccess, currentUser.getCoeId(), bank)) {
                 throw new ForbiddenAccessException(
                         "Access denied: question " + qId + " belongs to a bank you cannot access");
             }
@@ -350,8 +350,8 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 .toList();
     }
 
-    private boolean canUserSeeBank(boolean isSuperAdmin, Long userCoeId, QuestionBank bank) {
-        if (isSuperAdmin || bank.getCoeId() == null) {
+    private boolean canUserSeeBank(boolean hasGlobalAccess, Long userCoeId, QuestionBank bank) {
+        if (hasGlobalAccess || bank.getCoeId() == null) {
             return true;
         }
         return userCoeId != null && bank.getCoeId().equals(userCoeId);
