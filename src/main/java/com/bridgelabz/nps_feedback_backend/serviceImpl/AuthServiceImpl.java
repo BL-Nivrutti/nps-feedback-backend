@@ -62,7 +62,7 @@ public class AuthServiceImpl implements AuthService {
             throw new TooManyRequestsException(AuthConstants.TOO_MANY_LOGIN_ATTEMPTS_MSG);
         }
 
-        AppUser user = appUserRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+        AppUser user = appUserRepository.findForLogin(normalizedEmail).orElse(null);
         if (user == null) {
             loginAuditService.recordFailure(normalizedEmail, clientIp, AuthConstants.FAILURE_REASON_INVALID_CREDENTIALS);
             log.debug("Login failed: unknown email={}", normalizedEmail);
@@ -81,7 +81,7 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
         }
 
-        LoginResult result = issueTokens(user);
+        LoginResult result = issueTokens(user, null);
         loginAuditService.recordSuccess(normalizedEmail, clientIp);
         log.info("Login succeeded for userId={} role={}", user.getUserId(), user.getRole());
         return result;
@@ -115,17 +115,18 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidCredentialsException(AuthConstants.INVALID_CREDENTIALS_MSG);
         }
 
-        storedToken.setRevoked(true);
-        refreshTokenRepository.save(storedToken);
-
-        LoginResult result = issueTokens(user);
+        LoginResult result = issueTokens(user, storedToken);
         log.debug("Rotated refresh token for userId={}", user.getUserId());
         return result;
     }
 
     @Override
     @Transactional
-    public void logout(String rawRefreshToken) {
+    public void logout(String rawRefreshToken, Long tokenId, Long userId) {
+        if (tokenId != null && userId != null) {
+            refreshTokenRepository.revokeLogin(tokenId, userId);
+            return;
+        }
         if (!StringUtils.hasText(rawRefreshToken)) {
             return;
         }
@@ -209,17 +210,25 @@ public class AuthServiceImpl implements AuthService {
         log.info("Password reset completed for userId={}", user.getUserId());
     }
 
-    private LoginResult issueTokens(AppUser user) {
-        String accessToken = jwtService.generateAccessToken(user);
+    private LoginResult issueTokens(AppUser user, RefreshToken current) {
         String rawRefreshToken = TokenHashUtil.generateOpaqueToken();
-
-        RefreshToken refreshTokenEntity = RefreshToken.builder()
-                .user(user)
-                .tokenHash(TokenHashUtil.sha256Hex(rawRefreshToken))
-                .expiresAt(Instant.now().plusMillis(jwtProperties.getRefreshTokenExpirationMs()))
-                .revoked(false)
-                .build();
-        refreshTokenRepository.save(refreshTokenEntity);
+        String hash = TokenHashUtil.sha256Hex(rawRefreshToken);
+        Instant expires = Instant.now().plusMillis(jwtProperties.getRefreshTokenExpirationMs());
+        if (current == null) {
+            current = refreshTokenRepository.save(RefreshToken.builder()
+                    .user(user).tokenHash(hash).expiresAt(expires).build());
+        } else {
+            // Keep the login's primary key stable across tabs. Preserve the old hash for replay detection.
+            RefreshToken retired = RefreshToken.builder()
+                    .user(user).tokenHash(current.getTokenHash()).expiresAt(current.getExpiresAt())
+                    .revoked(true).build();
+            current.setTokenHash(hash);
+            current.setExpiresAt(expires);
+            // Release the unique hash before inserting its revoked copy in this transaction.
+            refreshTokenRepository.saveAndFlush(current);
+            refreshTokenRepository.save(retired);
+        }
+        String accessToken = jwtService.generateAccessToken(user, current.getTokenId());
 
         LoginResponse response = LoginResponse.builder()
                 .accessToken(accessToken)
