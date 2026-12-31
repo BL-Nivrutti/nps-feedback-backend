@@ -58,7 +58,7 @@ class QuestionBankServiceImplTest {
 	private QuestionBankServiceImpl service;
 
 	private static final CurrentUser SUPER_ADMIN =
-		new CurrentUser(1L, UserRole.SUPER_ADMIN, null, "super@nps.test");
+		new CurrentUser(1L, UserRole.SURVEY_ADMIN, null, "survey@nps.test");
 	private static final CurrentUser COE_10_ADMIN =
 		new CurrentUser(2L, UserRole.COE_ADMIN, 10L, "coe10@nps.test");
 

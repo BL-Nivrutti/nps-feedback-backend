@@ -40,6 +40,7 @@ public class SurveyFormLifecycleServiceImpl implements SurveyFormLifecycleServic
     @Override
     @Transactional
     public SurveyFormResponse publishForm(Long formId, boolean requireNps) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm form = findAccessibleForm(formId);
         if (form.getStatus() != FormStatus.DRAFT) {
             throw new BadRequestException("Only DRAFT survey forms can be published");
@@ -96,6 +97,7 @@ public class SurveyFormLifecycleServiceImpl implements SurveyFormLifecycleServic
     @Override
     @Transactional
     public SurveyFormResponse retireForm(Long formId) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm form = findAccessibleForm(formId);
         if (form.getStatus() != FormStatus.ACTIVE) {
             throw new BadRequestException("Only ACTIVE survey forms can be retired");

@@ -229,7 +229,7 @@ class SurveyFormServiceImplTest {
         when(questionRepository.findAllByIdWithBank(List.of(200L, 100L))).thenReturn(List.of(q1, q2));
         when(coeScopeGuard.getCurrentUser())
                 .thenReturn(new CustomUserDetails(2L, "coe@nps.edu", null, Role.COE_ADMIN, 104L, true));
-        when(coeScopeGuard.hasGlobalAccess()).thenReturn(false);
+        when(coeScopeGuard.isSurveyAdmin()).thenReturn(false);
         when(formQuestionRepository.saveAll(any())).thenAnswer(inv -> {
             List<FormQuestion> list = inv.getArgument(0);
             for (int i = 0; i < list.size(); i++) {
@@ -271,7 +271,7 @@ class SurveyFormServiceImplTest {
         when(questionRepository.findAllByIdWithBank(List.of(300L))).thenReturn(List.of(qOther));
         when(coeScopeGuard.getCurrentUser())
                 .thenReturn(new CustomUserDetails(2L, "coe@nps.edu", null, Role.COE_ADMIN, 104L, true));
-        when(coeScopeGuard.hasGlobalAccess()).thenReturn(false);
+        when(coeScopeGuard.isSurveyAdmin()).thenReturn(false);
 
         assertThatThrownBy(() -> surveyFormService.updateFormQuestions(10L, request))
                 .isInstanceOf(ForbiddenAccessException.class)
@@ -303,7 +303,7 @@ class SurveyFormServiceImplTest {
         when(questionRepository.findAllByIdWithBank(List.of(999L))).thenReturn(List.of());
         when(coeScopeGuard.getCurrentUser())
                 .thenReturn(new CustomUserDetails(1L, "super@nps.edu", null, Role.SUPER_ADMIN, null, true));
-        when(coeScopeGuard.hasGlobalAccess()).thenReturn(true);
+        when(coeScopeGuard.isSurveyAdmin()).thenReturn(true);
 
         assertThatThrownBy(() -> surveyFormService.updateFormQuestions(
                 10L, new UpdateFormQuestionsRequest(List.of(new FormQuestionItemRequest(999L, true, null)))))
@@ -395,7 +395,7 @@ class SurveyFormServiceImplTest {
         when(questionRepository.findAllByIdWithBank(List.of(100L, 300L))).thenReturn(List.of(q1, qNew));
         when(coeScopeGuard.getCurrentUser())
                 .thenReturn(new CustomUserDetails(1L, "super@nps.edu", null, Role.SUPER_ADMIN, null, true));
-        when(coeScopeGuard.hasGlobalAccess()).thenReturn(true);
+        when(coeScopeGuard.isSurveyAdmin()).thenReturn(true);
         when(formQuestionRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         List<FormQuestionResponse> result = surveyFormService.updateFormQuestions(
