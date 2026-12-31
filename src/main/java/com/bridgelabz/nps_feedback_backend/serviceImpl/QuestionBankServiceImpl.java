@@ -49,7 +49,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 		CurrentUser user = currentUserProvider.getCurrentUser();
 		List<QuestionBank> banks;
 
-		if (user.isSuperAdmin()) {
+		if (user.hasGlobalAccess()) {
 			banks = bankRepository.findAllFiltered(coeId, semesterId, includeArchived);
 		} else if (coeId != null) {
 			if (!user.canAccessCoe(coeId)) {
@@ -182,11 +182,11 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 	}
 
 	private void assertCanManageScope(CurrentUser user, Long targetCoeId) {
-		if (user.isSuperAdmin()) {
+		if (user.hasGlobalAccess()) {
 			return;
 		}
 		if (targetCoeId == null) {
-			throw new ForbiddenActionException("Only Super Admin can create or modify shared question banks");
+			throw new ForbiddenActionException("Only Super Admin or Survey Admin can create or modify shared question banks");
 		}
 		if (!user.canAccessCoe(targetCoeId)) {
 			throw new ForbiddenActionException("CoE Admin can only manage question banks within their assigned CoE");

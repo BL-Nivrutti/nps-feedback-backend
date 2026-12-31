@@ -126,6 +126,23 @@ class AdminUserServiceImplTest {
     }
 
     @Test
+    void createSurveyAdminWithCoeIdThrowsBadRequest() {
+        CreateAdminUserRequest request = CreateAdminUserRequest.builder()
+                .name("Survey Admin")
+                .email("survey@nps.edu")
+                .password("Secret#123")
+                .role(Role.SURVEY_ADMIN)
+                .coeId(104L)
+                .build();
+
+        assertThatThrownBy(() -> adminUserService.createUser(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("coeId must not be set");
+
+        verify(appUserRepository, never()).save(any());
+    }
+
+    @Test
     void createUserWithDuplicateEmailThrowsConflict() {
         CreateAdminUserRequest request = CreateAdminUserRequest.builder()
                 .name("Duplicate")

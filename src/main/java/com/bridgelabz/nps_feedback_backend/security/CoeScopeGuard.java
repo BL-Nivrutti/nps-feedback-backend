@@ -22,14 +22,23 @@ public class CoeScopeGuard {
         return getCurrentUser().getRole() == Role.SUPER_ADMIN;
     }
 
+    public boolean isSurveyAdmin() {
+        return getCurrentUser().getRole() == Role.SURVEY_ADMIN;
+    }
+
+    public boolean hasGlobalAccess() {
+        Role role = getCurrentUser().getRole();
+        return role == Role.SUPER_ADMIN || role == Role.SURVEY_ADMIN;
+    }
+
     /**
      * Resolves the effective CoE ID for query filtering:
-     * - SUPER_ADMIN: returns requestedCoeId (null means all CoEs).
+     * - SUPER_ADMIN / SURVEY_ADMIN: returns requestedCoeId (null means all CoEs).
      * - COE_ADMIN: always forces their own CoE ID; throws 403 if requesting another CoE.
      */
     public Long resolveEffectiveCoeId(Long requestedCoeId) {
         CustomUserDetails user = getCurrentUser();
-        if (user.getRole() == Role.SUPER_ADMIN) {
+        if (user.getRole() == Role.SUPER_ADMIN || user.getRole() == Role.SURVEY_ADMIN) {
             return requestedCoeId;
         }
         Long ownCoeId = requireOwnCoeId(user);
@@ -41,10 +50,11 @@ public class CoeScopeGuard {
 
     /**
      * Verifies the current admin can access/mutate a resource belonging to resourceCoeId.
+     * SUPER_ADMIN and SURVEY_ADMIN have global access across all CoEs.
      */
     public void assertCanAccessCoe(Long resourceCoeId) {
         CustomUserDetails user = getCurrentUser();
-        if (user.getRole() == Role.SUPER_ADMIN) {
+        if (user.getRole() == Role.SUPER_ADMIN || user.getRole() == Role.SURVEY_ADMIN) {
             return;
         }
         Long ownCoeId = requireOwnCoeId(user);
@@ -56,6 +66,12 @@ public class CoeScopeGuard {
     public void assertSuperAdmin() {
         if (!isSuperAdmin()) {
             throw new ForbiddenAccessException("Only Super Admin can perform this action");
+        }
+    }
+
+    public void assertCanManageSurveyAssignments() {
+        if (!hasGlobalAccess()) {
+            throw new ForbiddenAccessException("Only Super Admin or Survey Admin can perform this action");
         }
     }
 

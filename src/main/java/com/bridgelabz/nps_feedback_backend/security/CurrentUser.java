@@ -11,8 +11,16 @@ public record CurrentUser(Long userId, UserRole role, Long coeId, String email) 
 		return role == UserRole.SUPER_ADMIN;
 	}
 
+	public boolean isSurveyAdmin() {
+		return role == UserRole.SURVEY_ADMIN;
+	}
+
+	public boolean hasGlobalAccess() {
+		return role == UserRole.SUPER_ADMIN || role == UserRole.SURVEY_ADMIN;
+	}
+
 	public boolean canAccessCoe(Long targetCoeId) {
-		if (isSuperAdmin()) {
+		if (hasGlobalAccess()) {
 			return true;
 		}
 		return coeId != null && coeId.equals(targetCoeId);

@@ -5,5 +5,6 @@ package com.bridgelabz.nps_feedback_backend.enums;
  */
 public enum UserRole {
 	SUPER_ADMIN,
+	SURVEY_ADMIN,
 	COE_ADMIN
 }

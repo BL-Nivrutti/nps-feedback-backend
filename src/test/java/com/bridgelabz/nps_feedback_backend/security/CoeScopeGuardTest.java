@@ -70,5 +70,22 @@ class CoeScopeGuardTest {
 
         assertThatThrownBy(coeScopeGuard::assertSuperAdmin)
                 .isInstanceOf(ForbiddenAccessException.class);
+        assertThatThrownBy(coeScopeGuard::assertCanManageSurveyAssignments)
+                .isInstanceOf(ForbiddenAccessException.class);
+    }
+
+    @Test
+    void surveyAdminHasGlobalAccessButIsBlockedFromSuperAdminOnlyActions() {
+        authenticateAs(Role.SURVEY_ADMIN, null);
+
+        assertThat(coeScopeGuard.isSuperAdmin()).isFalse();
+        assertThat(coeScopeGuard.isSurveyAdmin()).isTrue();
+        assertThat(coeScopeGuard.hasGlobalAccess()).isTrue();
+        assertThat(coeScopeGuard.resolveEffectiveCoeId(null)).isNull();
+        assertThat(coeScopeGuard.resolveEffectiveCoeId(104L)).isEqualTo(104L);
+        assertThatCode(() -> coeScopeGuard.assertCanAccessCoe(999L)).doesNotThrowAnyException();
+        assertThatCode(coeScopeGuard::assertCanManageSurveyAssignments).doesNotThrowAnyException();
+        assertThatThrownBy(coeScopeGuard::assertSuperAdmin)
+                .isInstanceOf(ForbiddenAccessException.class);
     }
 }

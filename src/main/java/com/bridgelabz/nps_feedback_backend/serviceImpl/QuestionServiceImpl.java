@@ -90,7 +90,7 @@ public class QuestionServiceImpl implements QuestionService {
 		}
 
 		List<Question> questions = questionRepository.searchVisibleQuestions(
-			user.isSuperAdmin(),
+			user.hasGlobalAccess(),
 			user.coeId(),
 			bankId,
 			type,
@@ -536,11 +536,11 @@ public class QuestionServiceImpl implements QuestionService {
 	}
 
 	private void assertCanManageBank(CurrentUser user, QuestionBank bank) {
-		if (user.isSuperAdmin()) {
+		if (user.hasGlobalAccess()) {
 			return;
 		}
 		if (bank.getCoeId() == null) {
-			throw new ForbiddenActionException("Only Super Admin can manage questions in a shared bank");
+			throw new ForbiddenActionException("Only Super Admin or Survey Admin can manage questions in a shared bank");
 		}
 		if (!user.canAccessCoe(bank.getCoeId())) {
 			throw new ForbiddenActionException("CoE Admin can only manage questions in their assigned CoE's banks");

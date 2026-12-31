@@ -40,7 +40,7 @@ public class AuthController {
     private final JwtProperties jwtProperties;
 
     @PostMapping("/login")
-    @Operation(summary = "Admin login", description = "Authenticates SUPER_ADMIN or COE_ADMIN and returns a short-lived JWT access token plus an HttpOnly refresh token cookie.")
+    @Operation(summary = "Admin login", description = "Authenticates SUPER_ADMIN, SURVEY_ADMIN, or COE_ADMIN and returns a short-lived JWT access token plus an HttpOnly refresh token cookie.")
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {

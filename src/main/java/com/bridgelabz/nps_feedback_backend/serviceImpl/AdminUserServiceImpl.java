@@ -137,8 +137,8 @@ public class AdminUserServiceImpl implements AdminUserService {
                 throw new BadRequestException("Invalid coeId: " + coeId);
             }
         }
-        if (role == Role.SUPER_ADMIN && coeId != null) {
-            throw new BadRequestException("coeId must not be set for SUPER_ADMIN");
+        if ((role == Role.SUPER_ADMIN || role == Role.SURVEY_ADMIN) && coeId != null) {
+            throw new BadRequestException("coeId must not be set for " + role);
         }
     }
 

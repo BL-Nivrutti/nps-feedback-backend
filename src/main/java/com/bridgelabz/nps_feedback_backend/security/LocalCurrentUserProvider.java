@@ -34,12 +34,16 @@ public class LocalCurrentUserProvider implements CurrentUserProvider {
 				"Header " + QuestionBankConstants.HEADER_DEV_COE_ID + " is required when simulating COE_ADMIN"
 			);
 		}
-		if (role == UserRole.SUPER_ADMIN) {
+		if (role == UserRole.SUPER_ADMIN || role == UserRole.SURVEY_ADMIN) {
 			coeId = null;
 		}
 
 		long resolvedUserId = userId != null ? userId : DEFAULT_USER_ID;
-		String email = role == UserRole.SUPER_ADMIN ? "superadmin@local.dev" : "coeadmin." + coeId + "@local.dev";
+		String email = switch (role) {
+			case SUPER_ADMIN -> "superadmin@local.dev";
+			case SURVEY_ADMIN -> "surveyadmin@local.dev";
+			case COE_ADMIN -> "coeadmin." + coeId + "@local.dev";
+		};
 		return new CurrentUser(resolvedUserId, role, coeId, email);
 	}
 

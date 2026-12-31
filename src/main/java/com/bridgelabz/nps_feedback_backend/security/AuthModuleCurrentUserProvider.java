@@ -14,9 +14,11 @@ public class AuthModuleCurrentUserProvider implements CurrentUserProvider {
 	@Override
 	public CurrentUser getCurrentUser() {
 		CustomUserDetails principal = coeScopeGuard.getCurrentUser();
-		UserRole mappedRole = principal.getRole() == Role.SUPER_ADMIN
-			? UserRole.SUPER_ADMIN
-			: UserRole.COE_ADMIN;
+		UserRole mappedRole = switch (principal.getRole()) {
+			case SUPER_ADMIN -> UserRole.SUPER_ADMIN;
+			case SURVEY_ADMIN -> UserRole.SURVEY_ADMIN;
+			case COE_ADMIN -> UserRole.COE_ADMIN;
+		};
 		return new CurrentUser(
 			principal.getUserId(),
 			mappedRole,

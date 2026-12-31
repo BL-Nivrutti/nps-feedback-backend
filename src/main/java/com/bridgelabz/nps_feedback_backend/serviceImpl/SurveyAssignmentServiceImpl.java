@@ -54,7 +54,7 @@ public class SurveyAssignmentServiceImpl implements SurveyAssignmentService {
     @Override
     @Transactional
     public List<SurveyAssignmentResponse> assignLabs(Long formId, List<Long> labIds) {
-        coeScopeGuard.assertSuperAdmin();
+        coeScopeGuard.assertCanManageSurveyAssignments();
         if (labIds == null || labIds.isEmpty()) {
             throw new BadRequestException("At least one labId must be provided");
         }
@@ -87,7 +87,7 @@ public class SurveyAssignmentServiceImpl implements SurveyAssignmentService {
     @Override
     @Transactional
     public List<SurveyAssignmentResponse> replaceAssignments(Long formId, List<Long> labIds) {
-        coeScopeGuard.assertSuperAdmin();
+        coeScopeGuard.assertCanManageSurveyAssignments();
         SurveyForm form = findActiveAssignableForm(formId);
 
         Set<Long> targetLabIds = labIds == null ? Set.of() : new LinkedHashSet<>(labIds);
@@ -131,7 +131,7 @@ public class SurveyAssignmentServiceImpl implements SurveyAssignmentService {
     @Override
     @Transactional
     public void unassignLab(Long formId, Long labId) {
-        coeScopeGuard.assertSuperAdmin();
+        coeScopeGuard.assertCanManageSurveyAssignments();
         SurveyForm form = findForm(formId);
         if (form.getStatus() == FormStatus.RETIRED) {
             throw new BadRequestException("Cannot modify assignments of a RETIRED survey form");
