@@ -241,4 +241,25 @@ class AdminUserServiceImplTest {
 
         verify(appUserRepository, never()).save(any());
     }
+
+    @Test
+    void onlyAccessChangesRevokeSessions() {
+        var user = AppUser.builder().userId(5L).role(Role.COE_ADMIN).coeId(104L).isActive(true).build();
+        when(appUserRepository.findById(5L)).thenReturn(Optional.of(user));
+        when(appUserRepository.save(user)).thenReturn(user);
+        when(masterDataClient.getCoes()).thenReturn(List.of(
+                new CoeDto(104L,"A","A","Head","a@test.org"),
+                new CoeDto(105L,"B","B","Head","b@test.org")));
+        var request = UpdateAdminUserRequest.builder().name("Updated").email("test@test.org")
+                .role(Role.COE_ADMIN).coeId(104L).build();
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(5L);
+        request.setCoeId(105L);
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository).revokeAllActiveByUserId(5L);
+        request.setRole(Role.SURVEY_ADMIN);
+        request.setCoeId(null);
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).revokeAllActiveByUserId(5L);
+    }
 }

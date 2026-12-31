@@ -32,7 +32,7 @@ class JwtServiceTest {
                 .isActive(true)
                 .build();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, 19L);
         assertThat(jwtService.isTokenValid(token)).isTrue();
 
         Claims claims = jwtService.parseClaims(token);
@@ -54,7 +54,7 @@ class JwtServiceTest {
                 .isActive(true)
                 .build();
 
-        String token = jwtService.generateAccessToken(user);
+        String token = jwtService.generateAccessToken(user, 19L);
         CustomUserDetails principal = jwtService.extractPrincipal(jwtService.parseClaims(token));
         assertThat(principal.getRole()).isEqualTo(Role.SUPER_ADMIN);
         assertThat(principal.getCoeId()).isNull();

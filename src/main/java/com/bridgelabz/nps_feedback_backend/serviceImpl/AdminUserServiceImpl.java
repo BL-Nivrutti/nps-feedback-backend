@@ -83,6 +83,8 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BadRequestException("You cannot deactivate your own account");
         }
 
+        boolean scopeChanged = user.getRole() != request.getRole()
+                || !java.util.Objects.equals(user.getCoeId(), request.getCoeId());
         user.setName(request.getName().trim());
         user.setEmail(normalizedEmail);
         user.setRole(request.getRole());
@@ -93,7 +95,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         AppUser saved = appUserRepository.save(user);
-        if (Boolean.FALSE.equals(saved.getIsActive())) {
+        if (scopeChanged || Boolean.FALSE.equals(saved.getIsActive())) {
             refreshTokenRepository.revokeAllActiveByUserId(saved.getUserId());
         }
 

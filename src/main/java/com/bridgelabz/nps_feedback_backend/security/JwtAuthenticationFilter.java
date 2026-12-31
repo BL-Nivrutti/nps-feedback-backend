@@ -1,6 +1,8 @@
 package com.bridgelabz.nps_feedback_backend.security;
 
 import com.bridgelabz.nps_feedback_backend.constant.AuthConstants;
+import com.bridgelabz.nps_feedback_backend.repository.RefreshTokenRepository;
+import java.time.Instant;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -23,7 +25,9 @@ import java.io.IOException;
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    public static final String LOGIN_ID = JwtAuthenticationFilter.class.getName() + ".tokenId";
     private final JwtService jwtService;
+    private final RefreshTokenRepository tokens;
 
     @Override
     protected void doFilterInternal(
@@ -47,6 +51,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (SecurityContextHolder.getContext().getAuthentication() == null) {
                 Claims claims = jwtService.parseClaims(token);
                 CustomUserDetails principal = jwtService.extractPrincipal(claims);
+                Long tokenId = claims.get("tokenId", Long.class);
+                if (tokenId == null || tokens.countActiveLogin(tokenId, principal.getUserId(),
+                        principal.getRole(), principal.getCoeId(), Instant.now()) != 1) {
+                    throw new JwtException("Inactive login");
+                }
+                request.setAttribute(LOGIN_ID, tokenId);
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                         principal,
                         null,

@@ -35,13 +35,14 @@ public class JwtService {
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
     }
 
-    public String generateAccessToken(AppUser user) {
+    public String generateAccessToken(AppUser user, Long tokenId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtProperties.getAccessTokenExpirationMs());
         Long coeId = user.getCoeId();
 
         var builder = Jwts.builder()
                 .subject(String.valueOf(user.getUserId()))
+                .claim("tokenId", java.util.Objects.requireNonNull(tokenId))
                 .claim(CLAIM_EMAIL, user.getEmail())
                 .claim(CLAIM_ROLE, user.getRole().name())
                 .issuedAt(now)
