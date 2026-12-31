@@ -44,6 +44,15 @@ class QuestionBankIntegrationTest {
 		true
 	);
 
+	private final CustomUserDetails surveyAdmin = new CustomUserDetails(
+		101L,
+		"surveyadmin@bridgelabz.com",
+		"encoded",
+		Role.SURVEY_ADMIN,
+		null,
+		true
+	);
+
 	private final CustomUserDetails coe1Admin = new CustomUserDetails(
 		201L,
 		"coe1@bridgelabz.com",
@@ -60,6 +69,17 @@ class QuestionBankIntegrationTest {
 		mockMvc.perform(get("/api/banks"))
 			.andExpect(status().isUnauthorized());
 
+		mockMvc.perform(get("/api/banks").with(user(superAdmin)))
+			.andExpect(status().isForbidden());
+
+		mockMvc.perform(
+				post("/api/banks")
+					.with(user(superAdmin))
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
+			)
+			.andExpect(status().isForbidden());
+
 		mockMvc.perform(
 				post("/api/banks")
 					.with(user(coe1Admin))
@@ -70,7 +90,7 @@ class QuestionBankIntegrationTest {
 
 		MvcResult bankResult = mockMvc.perform(
 				post("/api/banks")
-					.with(user(superAdmin))
+					.with(user(surveyAdmin))
 					.header("Origin", "http://localhost:5173")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
@@ -85,7 +105,7 @@ class QuestionBankIntegrationTest {
 
 		mockMvc.perform(
 				post("/api/banks")
-					.with(user(superAdmin))
+					.with(user(surveyAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"name\":\"Shared " + uniqueTag + "\",\"coeId\":null,\"semesterId\":3}")
 			)
@@ -93,7 +113,7 @@ class QuestionBankIntegrationTest {
 
 		MvcResult scaleResult = mockMvc.perform(
 				post("/api/banks/{bankId}/questions", bankId)
-					.with(user(superAdmin))
+					.with(user(surveyAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
 						{"code":"Q2_RECOMMEND","text":"Recommend STEP?","type":"LINEAR_SCALE","nps":true}
@@ -108,7 +128,7 @@ class QuestionBankIntegrationTest {
 
 		mockMvc.perform(
 				patch("/api/questions/{id}", scaleQuestionId)
-					.with(user(superAdmin))
+					.with(user(surveyAdmin))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("""
 						{"type":"PARAGRAPH","text":"What did you like most?"}
@@ -126,29 +146,29 @@ class QuestionBankIntegrationTest {
 			"text/csv",
 			csv.getBytes(StandardCharsets.UTF_8)
 		);
-		mockMvc.perform(multipart("/api/banks/{bankId}/questions/import/csv", bankId).file(file).with(user(superAdmin)))
+		mockMvc.perform(multipart("/api/banks/{bankId}/questions/import/csv", bankId).file(file).with(user(surveyAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.importedCount").value(1))
 			.andExpect(jsonPath("$.failedCount").value(1));
 
 		mockMvc.perform(
 				get("/api/banks/{bankId}/questions", bankId)
-					.with(user(superAdmin))
+					.with(user(surveyAdmin))
 					.param("search", "Q_EXTRA_EMAIL")
 			)
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(1)))
 			.andExpect(jsonPath("$[0].code").value("Q_EXTRA_EMAIL"));
 
-		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId).with(user(superAdmin)))
+		mockMvc.perform(patch("/api/questions/{id}/archive", scaleQuestionId).with(user(surveyAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(true));
 
-		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId).with(user(superAdmin)))
+		mockMvc.perform(get("/api/banks/{bankId}/questions", bankId).with(user(surveyAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(3)));
 
-		mockMvc.perform(patch("/api/questions/{id}/restore", scaleQuestionId).with(user(superAdmin)))
+		mockMvc.perform(patch("/api/questions/{id}/restore", scaleQuestionId).with(user(surveyAdmin)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.archived").value(false));
 	}

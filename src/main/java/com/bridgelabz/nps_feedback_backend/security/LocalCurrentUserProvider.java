@@ -16,7 +16,7 @@ public class LocalCurrentUserProvider implements CurrentUserProvider {
 	public CurrentUser getCurrentUser() {
 		HttpServletRequest request = currentRequest();
 		if (request == null) {
-			return new CurrentUser(DEFAULT_USER_ID, UserRole.SUPER_ADMIN, null, "superadmin@local.dev");
+			return new CurrentUser(DEFAULT_USER_ID, UserRole.SURVEY_ADMIN, null, "surveyadmin@local.dev");
 		}
 
 		UserRole role = parseRole(request.getHeader(QuestionBankConstants.HEADER_DEV_ROLE));
@@ -56,7 +56,7 @@ public class LocalCurrentUserProvider implements CurrentUserProvider {
 
 	private UserRole parseRole(String rawRole) {
 		if (rawRole == null || rawRole.isBlank()) {
-			return UserRole.SUPER_ADMIN;
+			return UserRole.SURVEY_ADMIN;
 		}
 		try {
 			return UserRole.valueOf(rawRole.trim().toUpperCase(Locale.ROOT));

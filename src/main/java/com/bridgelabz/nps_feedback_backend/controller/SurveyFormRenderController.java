@@ -23,7 +23,7 @@ public class SurveyFormRenderController {
     @GetMapping("/{formId}/render")
     @Operation(
             summary = "Get form render payload",
-            description = "Returns learner-ready JSON (ordered questions, options, grid rows/columns, scale config, required flag), cached per published version.")
+            description = "Returns learner-ready JSON (ordered questions, options, grid rows/columns, scale config, required flag), cached per published version (SURVEY_ADMIN global; COE_ADMIN own CoE; SUPER_ADMIN denied).")
     public ResponseEntity<CommonDto<SurveyFormRenderResponse>> getRenderPayload(@PathVariable Long formId) {
         return ResponseEntity.ok(CommonDto.success(
                 "Survey form render payload fetched successfully",

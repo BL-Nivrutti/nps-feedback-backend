@@ -35,7 +35,7 @@ public class SurveyFormController {
     private final SurveyFormService surveyFormService;
 
     @GetMapping
-    @Operation(summary = "List survey forms", description = "Lists survey forms filtered by scope/status. COE_ADMIN is restricted to their own CoE.")
+    @Operation(summary = "List survey forms", description = "Lists survey forms filtered by scope/status. COE_ADMIN is restricted to their own CoE; SUPER_ADMIN is denied.")
     public ResponseEntity<CommonDto<List<SurveyFormResponse>>> listForms(
             @RequestParam(required = false) Long coeId,
             @RequestParam(required = false) Long labTypeId,
@@ -47,7 +47,7 @@ public class SurveyFormController {
     }
 
     @PostMapping
-    @Operation(summary = "Create survey form", description = "Creates a new DRAFT v1 survey form for a valid scope with labs.")
+    @Operation(summary = "Create survey form", description = "Creates a new DRAFT v1 survey form for a valid scope with labs (Survey Admin only).")
     public ResponseEntity<CommonDto<SurveyFormResponse>> createForm(@Valid @RequestBody CreateSurveyFormRequest request) {
         SurveyFormResponse created = surveyFormService.createForm(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -61,7 +61,7 @@ public class SurveyFormController {
     }
 
     @PatchMapping("/{formId}")
-    @Operation(summary = "Update survey form", description = "Updates survey form name and/or description (blocked if RETIRED).")
+    @Operation(summary = "Update survey form", description = "Updates survey form name and/or description (Survey Admin only; blocked if RETIRED).")
     public ResponseEntity<CommonDto<SurveyFormResponse>> updateForm(
             @PathVariable Long formId,
             @Valid @RequestBody UpdateSurveyFormRequest request) {
@@ -76,7 +76,7 @@ public class SurveyFormController {
     }
 
     @PutMapping("/{formId}/questions")
-    @Operation(summary = "Replace form questions", description = "Replaces ordered bank questions on a survey form with required flags and optional reworded text. Rejects questions from banks the user cannot see.")
+    @Operation(summary = "Replace form questions", description = "Replaces ordered bank questions on a survey form with required flags and optional reworded text (Survey Admin only). Rejects questions from banks the user cannot see.")
     public ResponseEntity<CommonDto<List<FormQuestionResponse>>> updateFormQuestions(
             @PathVariable Long formId,
             @Valid @RequestBody UpdateFormQuestionsRequest request) {
@@ -85,7 +85,7 @@ public class SurveyFormController {
     }
 
     @PostMapping("/{formId}/versions")
-    @Operation(summary = "Create new form version", description = "Creates a DRAFT v+1 copy of the form and its question mappings, preserving parentFormQuestionId lineage for wave comparison.")
+    @Operation(summary = "Create new form version", description = "Creates a DRAFT v+1 copy of the form and its question mappings, preserving parentFormQuestionId lineage for wave comparison (Survey Admin only).")
     public ResponseEntity<CommonDto<SurveyFormResponse>> createNewVersion(@PathVariable Long formId) {
         SurveyFormResponse created = surveyFormService.createNewVersion(formId);
         return ResponseEntity.status(HttpStatus.CREATED)

@@ -97,17 +97,17 @@ The local development profile supports simulated users through request headers.
 
 These headers allow testing the APIs as different roles without requiring a real login flow.
 
-### Super Admin
+### Survey Admin
 
 By default, requests without development-role headers are treated as:
 
 | Property | Value |
 |---|---|
-| Role | `SUPER_ADMIN` |
+| Role | `SURVEY_ADMIN` |
 | User ID | `1` |
 | CoE ID | `null` |
 
-For Super Admin testing, you can simply use:
+For Survey Admin testing, you can simply use:
 
 ```text
 No additional authentication headers required
@@ -117,7 +117,7 @@ If you want to explicitly provide the headers:
 
 | Key | Value |
 |---|---|
-| `X-Dev-Role` | `SUPER_ADMIN` |
+| `X-Dev-Role` | `SURVEY_ADMIN` |
 | `X-Dev-User-Id` | `1` |
 
 ### CoE Admin
@@ -134,10 +134,10 @@ This simulates a CoE Admin belonging to CoE ID `1001`.
 
 ### Important Authentication Notes
 
-1. `X-Dev-Role` supports `SUPER_ADMIN` and `COE_ADMIN`.
+1. `X-Dev-Role` supports `SURVEY_ADMIN`, `COE_ADMIN`, and `SUPER_ADMIN` (`SUPER_ADMIN` is reserved strictly for `/admin/users` and returns `403` on Question Banks, Survey Forms, and Master Data).
 2. `X-Dev-Coe-Id` is required when using `COE_ADMIN`.
 3. `X-Dev-User-Id` is optional and defaults to `1`.
-4. Without development headers, the local profile uses the default Super Admin.
+4. Without development headers, the local profile uses the default Survey Admin.
 5. These headers are intended only for local development.
 6. Production authentication is expected to use Spring Security and JWT through the authentication integration.
 
@@ -177,18 +177,18 @@ A question bank can be:
 
 ### Access Rules
 
-| Operation | Super Admin | CoE Admin |
-|---|---|---|
-| View shared banks | Yes | Yes |
-| View own CoE banks | Yes | Yes |
-| View another CoE's bank | Yes | No |
-| Create shared bank | Yes | No |
-| Create own CoE bank | Yes | Yes |
-| Create another CoE's bank | Yes | No |
-| Edit shared bank | Yes | No |
-| Edit own CoE bank | Yes | Yes |
-| Archive shared bank | Yes | No |
-| Archive own CoE bank | Yes | Yes |
+| Operation | Survey Admin | CoE Admin | Super Admin |
+|---|---|---|---|
+| View shared banks | Yes | Yes | No (`403`) |
+| View own CoE banks | Yes | Yes | No (`403`) |
+| View another CoE's bank | Yes | No | No (`403`) |
+| Create shared bank | Yes | No | No (`403`) |
+| Create own CoE bank | Yes | Yes | No (`403`) |
+| Create another CoE's bank | Yes | No | No (`403`) |
+| Edit shared bank | Yes | No | No (`403`) |
+| Edit own CoE bank | Yes | Yes | No (`403`) |
+| Archive shared bank | Yes | No | No (`403`) |
+| Archive own CoE bank | Yes | Yes | No (`403`) |
 
 ---
 
@@ -202,7 +202,7 @@ A question bank can be:
 {{baseUrl}}/api/banks
 ```
 
-**Role:** Super Admin only.
+**Role:** Survey Admin only.
 
 ### Headers
 
@@ -211,7 +211,7 @@ A question bank can be:
 | `Content-Type` | `application/json` |
 | `Accept` | `application/json` |
 
-No development-role headers are required when using the default local Super Admin.
+No development-role headers are required when using the default local Survey Admin.
 
 ### Request Body
 
@@ -250,7 +250,7 @@ The generated `bankId` may be different in your database.
 ### Expected Validation
 
 - Bank name must not be blank.
-- Shared bank creation is restricted to Super Admin.
+- Shared bank creation is restricted to Survey Admin.
 - Shared bank uses `coeId: null`.
 - Duplicate bank names within the same CoE and semester are not allowed.
 
@@ -266,7 +266,7 @@ The generated `bankId` may be different in your database.
 {{baseUrl}}/api/banks
 ```
 
-**Role:** Super Admin or matching CoE Admin.
+**Role:** Survey Admin or matching CoE Admin.
 
 ### Headers
 
@@ -322,7 +322,7 @@ Illustrative response:
 {{baseUrl}}/api/banks
 ```
 
-**Role:** Super Admin or CoE Admin.
+**Role:** Survey Admin or CoE Admin.
 
 ### Query Parameters
 
@@ -403,7 +403,7 @@ Illustrative response:
 
 ### Expected Behaviour
 
-- Super Admin can view all banks.
+- Survey Admin can view all banks.
 - CoE Admin can view shared banks and banks belonging to their own CoE.
 - CoE Admin cannot access another CoE's banks.
 - Archived banks are excluded by default.
@@ -684,7 +684,7 @@ Supported question types:
 {{baseUrl}}/api/banks/{{bankId}}/questions
 ```
 
-**Role:** Super Admin or matching CoE Admin, depending on bank ownership.
+**Role:** Survey Admin or matching CoE Admin, depending on bank ownership.
 
 ### Common Headers
 
@@ -2357,8 +2357,8 @@ Follow this order when testing the complete Question Bank module.
 
 ## Phase 1: Question Bank
 
-- [ ] Create a shared bank as Super Admin.
-- [ ] Create a CoE-specific bank as Super Admin.
+- [ ] Create a shared bank as Survey Admin.
+- [ ] Create a CoE-specific bank as Survey Admin.
 - [ ] Create a CoE-specific bank as matching CoE Admin.
 - [ ] Get all banks.
 - [ ] Filter banks by CoE.
@@ -2441,7 +2441,7 @@ Follow this order when testing the complete Question Bank module.
 2. Use the actual `bankId` returned by the create-bank API.
 3. Use the actual `questionId` returned by the create-question API.
 4. Use the same CoE ID in the CoE Admin header and the CoE-specific bank.
-5. Use Super Admin when testing shared banks.
+5. Use Survey Admin when testing shared banks (`SUPER_ADMIN` receives `403`).
 6. Use `includeArchived=true` to retrieve archived banks or questions.
 7. Use `dryRun=true` before performing a real bulk import.
 8. Do not expect a hard DELETE endpoint. The module uses archive and restore operations.

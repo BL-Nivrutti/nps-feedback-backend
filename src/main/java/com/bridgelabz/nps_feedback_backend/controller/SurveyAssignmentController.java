@@ -25,7 +25,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/forms")
 @RequiredArgsConstructor
-@Tag(name = "Survey Forms", description = "Super Admin lab assignment endpoints for survey forms")
+@Tag(name = "Survey Forms", description = "Survey Admin lab assignment endpoints for survey forms")
 public class SurveyAssignmentController {
 
     private final SurveyAssignmentService surveyAssignmentService;
@@ -40,7 +40,7 @@ public class SurveyAssignmentController {
 
     @PostMapping("/{formId}/assignments")
     @Operation(
-            summary = "Assign form to labs (Super Admin)",
+            summary = "Assign form to labs (Survey Admin)",
             description = "Adds lab assignments to an ACTIVE survey form after validating scope and one-active-form-per-lab rules.")
     public ResponseEntity<CommonDto<List<SurveyAssignmentResponse>>> assignLabs(
             @PathVariable Long formId,
@@ -52,7 +52,7 @@ public class SurveyAssignmentController {
 
     @PutMapping("/{formId}/assignments")
     @Operation(
-            summary = "Replace form lab assignments (Super Admin)",
+            summary = "Replace form lab assignments (Survey Admin)",
             description = "Replaces the full set of assigned labs on an ACTIVE survey form.")
     public ResponseEntity<CommonDto<List<SurveyAssignmentResponse>>> replaceAssignments(
             @PathVariable Long formId,
@@ -64,7 +64,7 @@ public class SurveyAssignmentController {
 
     @DeleteMapping("/{formId}/assignments/{labId}")
     @Operation(
-            summary = "Unassign a lab from form (Super Admin)",
+            summary = "Unassign a lab from form (Survey Admin)",
             description = "Removes a single lab assignment from the survey form.")
     public ResponseEntity<CommonDto<Void>> unassignLab(
             @PathVariable Long formId,

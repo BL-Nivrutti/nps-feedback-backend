@@ -75,6 +75,14 @@ class SurveyFormPart2IntegrationTest {
                 .coeId(null)
                 .isActive(true)
                 .build());
+        AppUser surveyAdminUser = appUserRepository.save(AppUser.builder()
+                .name("Test Survey Admin")
+                .email("survey." + tag + "@nps.edu")
+                .passwordHash("encoded")
+                .role(Role.SURVEY_ADMIN)
+                .coeId(null)
+                .isActive(true)
+                .build());
         AppUser pccoeUser = appUserRepository.save(AppUser.builder()
                 .name("Test PCCOE Admin")
                 .email("pccoe." + tag + "@nps.edu")
@@ -93,6 +101,7 @@ class SurveyFormPart2IntegrationTest {
                 .build());
 
         CustomUserDetails superPrincipal = toPrincipal(superUser);
+        CustomUserDetails surveyAdminPrincipal = toPrincipal(surveyAdminUser);
         CustomUserDetails pccoePrincipal = toPrincipal(pccoeUser);
         CustomUserDetails srmistPrincipal = toPrincipal(srmistUser);
 
@@ -100,8 +109,8 @@ class SurveyFormPart2IntegrationTest {
                 .name("Survey Test Bank " + tag)
                 .coeId(null)
                 .semesterId(3L)
-                .createdBy(superUser.getUserId())
-                .updatedBy(superUser.getUserId())
+                .createdBy(surveyAdminUser.getUserId())
+                .updatedBy(surveyAdminUser.getUserId())
                 .build());
 
         Question npsQuestion = questionRepository.save(Question.builder()
@@ -111,8 +120,8 @@ class SurveyFormPart2IntegrationTest {
                 .type(QuestionType.LINEAR_SCALE)
                 .config(new QuestionConfig(0, 10, "Not likely", "Very likely"))
                 .nps(true)
-                .createdBy(superUser.getUserId())
-                .updatedBy(superUser.getUserId())
+                .createdBy(surveyAdminUser.getUserId())
+                .updatedBy(surveyAdminUser.getUserId())
                 .build());
 
         Question textQuestion = questionRepository.save(Question.builder()
@@ -121,8 +130,8 @@ class SurveyFormPart2IntegrationTest {
                 .text("What did you like most?")
                 .type(QuestionType.PARAGRAPH)
                 .nps(false)
-                .createdBy(superUser.getUserId())
-                .updatedBy(superUser.getUserId())
+                .createdBy(surveyAdminUser.getUserId())
+                .updatedBy(surveyAdminUser.getUserId())
                 .build());
 
         Question gridQuestion = Question.builder()
@@ -131,8 +140,8 @@ class SurveyFormPart2IntegrationTest {
                 .text("Session checklist")
                 .type(QuestionType.GRID)
                 .nps(false)
-                .createdBy(superUser.getUserId())
-                .updatedBy(superUser.getUserId())
+                .createdBy(surveyAdminUser.getUserId())
+                .updatedBy(surveyAdminUser.getUserId())
                 .build();
         gridQuestion.replaceOptions(List.of(
                 QuestionOption.builder().label("Practice review conducted").optionRole(OptionRole.GRID_ROW).sortOrder(1).build(),
@@ -152,11 +161,13 @@ class SurveyFormPart2IntegrationTest {
                 .semesterId(5L)
                 .version(nextVersion)
                 .status(FormStatus.DRAFT)
-                .createdBy(superUser)
+                .createdBy(surveyAdminUser)
                 .build());
 
-        // 1. Publishing an empty DRAFT form must fail (400)
+        // 1. Publishing an empty DRAFT form as SURVEY_ADMIN must fail (400); SUPER_ADMIN gets 403
         mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(superPrincipal)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(surveyAdminPrincipal)))
                 .andExpect(status().isBadRequest());
 
         formQuestionRepository.save(FormQuestion.builder()
@@ -167,20 +178,22 @@ class SurveyFormPart2IntegrationTest {
         formQuestionRepository.save(FormQuestion.builder()
                 .form(form).questionId(gridQuestion.getQuestionId()).sortOrder(3).isRequired(true).build());
 
-        // 2. Unauthenticated request must return 401; cross-CoE admin must return 403
+        // 2. Unauthenticated -> 401; COE_ADMIN & SUPER_ADMIN cannot mutate/publish (403)
         mockMvc.perform(post("/forms/{id}/publish", form.getFormId()))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(pccoePrincipal)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(srmistPrincipal)))
+                .andExpect(status().isForbidden());
 
         // 3. Cannot assign labs before publishing (form is still DRAFT)
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
-                        .with(user(superPrincipal))
+                        .with(user(surveyAdminPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labIds\":[1001]}"))
                 .andExpect(status().isBadRequest());
 
-        // 4. FORM-BE-06: Save valid processing spec on DRAFT
+        // 4. FORM-BE-06: Save valid processing spec on DRAFT (SURVEY_ADMIN only; COE_ADMIN & SUPER_ADMIN get 403)
         String specBody = """
                 {
                   "form_code": "STEP-POST-SESSION",
@@ -208,32 +221,47 @@ class SurveyFormPart2IntegrationTest {
                         .with(user(srmistPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(specBody))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/forms/{id}/processing-spec", form.getFormId())
+                        .with(user(superPrincipal))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(specBody))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/forms/{id}/processing-spec", form.getFormId())
+                        .with(user(surveyAdminPrincipal))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(specBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.formCode").value("STEP-POST-SESSION"))
                 .andExpect(jsonPath("$.data.fields", hasSize(3)));
 
-        // 5. FORM-BE-05: Publish form (DRAFT -> ACTIVE)
-        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(srmistPrincipal)))
+        // 5. FORM-BE-05: Publish form (DRAFT -> ACTIVE) by SURVEY_ADMIN
+        mockMvc.perform(post("/forms/{id}/publish", form.getFormId()).with(user(surveyAdminPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"));
 
-        // 6. FORM-BE-07: Only SUPER_ADMIN can assign labs; CoE Admin gets 403
+        // 6. FORM-BE-07: Only SURVEY_ADMIN can assign labs; CoE Admin & SUPER_ADMIN get 403
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
                         .with(user(srmistPrincipal))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"labIds\":[1001,1002]}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
+                        .with(user(superPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labIds\":[1001,1002]}"))
                 .andExpect(status().isForbidden());
 
         // Non-existent / out-of-scope lab (99999) rejected
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
-                        .with(user(superPrincipal))
+                        .with(user(surveyAdminPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labIds\":[99999]}"))
                 .andExpect(status().isBadRequest());
 
         // Assign 1001 and 1002
         mockMvc.perform(post("/forms/{id}/assignments", form.getFormId())
-                        .with(user(superPrincipal))
+                        .with(user(surveyAdminPrincipal))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labIds\":[1001,1002]}"))
                 .andExpect(status().isOk())
@@ -243,7 +271,7 @@ class SurveyFormPart2IntegrationTest {
         // Unassigned labs in scope should now exclude 1001 & 1002
         int expectedUnassigned = masterDataClient.getLabsByScope(101L, 1L, 3L, 5L).size() - 2;
         mockMvc.perform(get("/forms/unassigned-labs")
-                        .with(user(superPrincipal))
+                        .with(user(surveyAdminPrincipal))
                         .param("coeId", "101")
                         .param("labTypeId", "1")
                         .param("academicYearId", "3")
@@ -253,10 +281,14 @@ class SurveyFormPart2IntegrationTest {
 
         // Unassign 1002
         mockMvc.perform(delete("/forms/{id}/assignments/{labId}", form.getFormId(), 1002L)
-                        .with(user(superPrincipal)))
+                        .with(user(surveyAdminPrincipal)))
                 .andExpect(status().isOk());
 
-        // 7. FORM-BE-08: Render payload endpoint
+        // 7. FORM-BE-08: Render payload endpoint (own CoE & SURVEY_ADMIN allowed; cross-CoE & SUPER_ADMIN blocked)
+        mockMvc.perform(get("/forms/{id}/render", form.getFormId()).with(user(pccoePrincipal)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/forms/{id}/render", form.getFormId()).with(user(superPrincipal)))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/forms/{id}/render", form.getFormId()).with(user(srmistPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.coeName").value("SRMIST"))
@@ -266,8 +298,25 @@ class SurveyFormPart2IntegrationTest {
                 .andExpect(jsonPath("$.data.questions[2].gridRows[0].label").value("Practice review conducted"))
                 .andExpect(jsonPath("$.data.questions[2].gridColumns", hasSize(2)));
 
-        // 8. FORM-BE-05: Retire form (ACTIVE -> RETIRED)
-        mockMvc.perform(post("/forms/{id}/retire", form.getFormId()).with(user(superPrincipal)))
+        // 8. UC-02 Master Data student roster endpoint RBAC check
+        int expectedLearners = masterDataClient.getLearnersByLab(1001L).size();
+        mockMvc.perform(get("/master-data/labs/{labId}/learners", 1001L).with(user(superPrincipal)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/master-data/labs/{labId}/learners", 1001L).with(user(pccoePrincipal)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/master-data/labs/{labId}/learners", 999999L).with(user(surveyAdminPrincipal)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/master-data/labs/{labId}/learners", 1001L).with(user(srmistPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(expectedLearners)));
+        mockMvc.perform(get("/master-data/labs/{labId}/learners", 1001L).with(user(surveyAdminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(expectedLearners)));
+        mockMvc.perform(get("/master-data/lab-types").with(user(superPrincipal)))
+                .andExpect(status().isForbidden());
+
+        // 9. FORM-BE-05: Retire form (ACTIVE -> RETIRED) by SURVEY_ADMIN
+        mockMvc.perform(post("/forms/{id}/retire", form.getFormId()).with(user(surveyAdminPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RETIRED"));
     }

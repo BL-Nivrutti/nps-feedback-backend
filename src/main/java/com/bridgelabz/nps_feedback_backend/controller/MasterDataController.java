@@ -6,13 +6,16 @@ import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.AcademicYearDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.CoeDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LabDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LabTypeDto;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LearnerDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.SemesterDto;
+import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,7 +32,7 @@ public class MasterDataController {
     private final CoeScopeGuard coeScopeGuard;
 
     @GetMapping("/coes")
-    @Operation(summary = "List CoEs", description = "Returns all CoEs for SUPER_ADMIN/SURVEY_ADMIN, or only own CoE for COE_ADMIN.")
+    @Operation(summary = "List CoEs", description = "Returns all CoEs for SURVEY_ADMIN, or only own CoE for COE_ADMIN. SUPER_ADMIN is denied.")
     public ResponseEntity<CommonDto<List<CoeDto>>> getCoes() {
         Long effectiveCoeId = coeScopeGuard.resolveEffectiveCoeId(null);
         List<CoeDto> coes = masterDataClient.getCoes().stream()
@@ -39,25 +42,28 @@ public class MasterDataController {
     }
 
     @GetMapping("/lab-types")
-    @Operation(summary = "List lab types", description = "Returns common lab types shared across all CoEs.")
+    @Operation(summary = "List lab types", description = "Returns common lab types shared across all CoEs (SURVEY_ADMIN or COE_ADMIN).")
     public ResponseEntity<CommonDto<List<LabTypeDto>>> getLabTypes() {
+        coeScopeGuard.resolveEffectiveCoeId(null);
         return ResponseEntity.ok(CommonDto.success("Lab types fetched successfully", masterDataClient.getLabTypes()));
     }
 
     @GetMapping("/academic-years")
-    @Operation(summary = "List academic years", description = "Returns common academic years shared across all CoEs.")
+    @Operation(summary = "List academic years", description = "Returns common academic years shared across all CoEs (SURVEY_ADMIN or COE_ADMIN).")
     public ResponseEntity<CommonDto<List<AcademicYearDto>>> getAcademicYears() {
+        coeScopeGuard.resolveEffectiveCoeId(null);
         return ResponseEntity.ok(CommonDto.success("Academic years fetched successfully", masterDataClient.getAcademicYears()));
     }
 
     @GetMapping("/semesters")
-    @Operation(summary = "List semesters", description = "Returns common semesters shared across all CoEs.")
+    @Operation(summary = "List semesters", description = "Returns common semesters shared across all CoEs (SURVEY_ADMIN or COE_ADMIN).")
     public ResponseEntity<CommonDto<List<SemesterDto>>> getSemesters() {
+        coeScopeGuard.resolveEffectiveCoeId(null);
         return ResponseEntity.ok(CommonDto.success("Semesters fetched successfully", masterDataClient.getSemesters()));
     }
 
     @GetMapping("/labs")
-    @Operation(summary = "List labs by scope", description = "Filters labs by CoE, lab type, academic year, and semester (CoE-scoped for COE_ADMIN; global for SUPER_ADMIN/SURVEY_ADMIN).")
+    @Operation(summary = "List labs by scope", description = "Filters labs by CoE, lab type, academic year, and semester (CoE-scoped for COE_ADMIN; global for SURVEY_ADMIN; SUPER_ADMIN is denied).")
     public ResponseEntity<CommonDto<List<LabDto>>> getLabs(
             @RequestParam(required = false) Long coeId,
             @RequestParam(required = false) Long labTypeId,
@@ -66,5 +72,19 @@ public class MasterDataController {
         Long effectiveCoeId = coeScopeGuard.resolveEffectiveCoeId(coeId);
         List<LabDto> labs = masterDataClient.getLabsByScope(effectiveCoeId, labTypeId, academicYearId, semesterId);
         return ResponseEntity.ok(CommonDto.success("Labs fetched successfully", labs));
+    }
+
+    @GetMapping("/labs/{labId}/learners")
+    @Operation(
+            summary = "List learners by lab",
+            description = "Returns individual student roster (learnerId, name, email) for a lab (CoE-scoped for COE_ADMIN; global for SURVEY_ADMIN; SUPER_ADMIN is denied).")
+    public ResponseEntity<CommonDto<List<LearnerDto>>> getLearnersByLab(@PathVariable Long labId) {
+        coeScopeGuard.resolveEffectiveCoeId(null);
+        LabDto lab = masterDataClient.getLabById(labId)
+                .orElseThrow(() -> new ResourceNotFoundException("Lab not found with id: " + labId));
+        coeScopeGuard.assertCanAccessCoe(lab.coeId());
+        return ResponseEntity.ok(CommonDto.success(
+                "Learners fetched successfully",
+                masterDataClient.getLearnersByLab(labId)));
     }
 }

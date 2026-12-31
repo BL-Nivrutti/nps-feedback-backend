@@ -25,7 +25,7 @@ public class SurveyFormLifecycleController {
     @PostMapping("/{formId}/publish")
     @Operation(
             summary = "Publish survey form",
-            description = "Transitions a DRAFT survey form to ACTIVE (requires 1+ question and 1 NPS scale question by default; auto-retires any prior ACTIVE version in the same scope).")
+            description = "Transitions a DRAFT survey form to ACTIVE (Survey Admin only; requires 1+ question and 1 NPS scale question by default; auto-retires any prior ACTIVE version in the same scope).")
     public ResponseEntity<CommonDto<SurveyFormResponse>> publishForm(
             @PathVariable Long formId,
             @Parameter(description = "Whether exactly one NPS LINEAR_SCALE question is required (default true)")
@@ -38,7 +38,7 @@ public class SurveyFormLifecycleController {
     @PostMapping("/{formId}/retire")
     @Operation(
             summary = "Retire survey form",
-            description = "Transitions an ACTIVE survey form to RETIRED.")
+            description = "Transitions an ACTIVE survey form to RETIRED (Survey Admin only).")
     public ResponseEntity<CommonDto<SurveyFormResponse>> retireForm(@PathVariable Long formId) {
         return ResponseEntity.ok(CommonDto.success(
                 "Survey form retired successfully",

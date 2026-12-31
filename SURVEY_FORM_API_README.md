@@ -11,7 +11,7 @@ This document explains the **Survey Form Backend (Part 2)** features (`FORM-BE-0
 |---|---|---|
 | `FORM-BE-05` | **Publish & Retire** | Transitions a `DRAFT` form to `ACTIVE` (requires `1+` question and `1` NPS `LINEAR_SCALE` question by default; auto-retires any prior `ACTIVE` version in the same scope) and `ACTIVE` to `RETIRED`. |
 | `FORM-BE-06` | **Processing Spec (`processing_spec_json`)** | Validates and stores analytics/AI configuration (`nps`, `mean`, `count_gt`, `percent_per_row`, `distribution`, `ai: summarize`) against the form's mapped questions and question types. |
-| `FORM-BE-07` | **Assign Form to Labs (Super Admin)** | Assigns/replaces/unassigns labs on `ACTIVE` forms (`survey_assignment`), enforces scope match via `MasterDataClient` and one active form per lab per scope, and lists unassigned labs in scope. |
+| `FORM-BE-07` | **Assign Form to Labs (Survey Admin)** | Assigns/replaces/unassigns labs on `ACTIVE` forms (`survey_assignment`), enforces scope match via `MasterDataClient` and one active form per lab per scope, and lists unassigned labs in scope. |
 | `FORM-BE-08` | **Render Payload (Cached per Version)** | Returns learner-ready JSON (`questions`, `rewordedText` overrides, `scaleConfig`, `options`, `gridRows`, `gridColumns`, resolved scope labels), cached in-memory per `(formId, version)` for non-`DRAFT` versions and invalidated via `SurveyFormChangedEvent`. |
 
 ### Database Tables Used
@@ -61,7 +61,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 ```
 
-#### Step 0 — Login as Super Admin (or CoE Admin)
+#### Step 0 — Login as Survey Admin (or CoE Admin for read-only)
 - **Method & URL:** `POST {{baseUrl}}/auth/login`
 - **Body:**
 ```json
@@ -73,8 +73,9 @@ Content-Type: application/json
 - Copy `accessToken` from the JSON response into `{{accessToken}}` (or set a Postman post-response script: `pm.environment.set("accessToken", pm.response.json().accessToken);`).
 
 > **Role Rules for `FORM-BE-05` to `FORM-BE-08`:**
-> - **Super Admin (`SUPER_ADMIN`):** Full access across all CoEs, and **only** Super Admin can assign/replace/unassign labs (`POST`/`PUT`/`DELETE /forms/{formId}/assignments`).
-> - **CoE Admin (`COE_ADMIN`):** Can publish, retire, configure processing spec, view assignments, view unassigned labs, and render forms **only for their own `coeId`** (`403 Forbidden` on other CoEs or lab assignment mutations).
+> - **Survey Admin (`SURVEY_ADMIN`):** Global access across all CoEs for survey forms (create, update, questions, versioning, publish/retire, processing spec, lab assignments, and render) and Master Data.
+> - **CoE Admin (`COE_ADMIN`):** Read-only access to survey forms, processing specs, assignments, unassigned labs, render payloads, and lab learners **only for their own `coeId`** (`403 Forbidden` on other CoEs or any survey mutation).
+> - **Super Admin (`SUPER_ADMIN`):** Reserved strictly for `/admin/users` (`403 Forbidden` on Survey Forms, Question Banks, and Master Data).
 
 ---
 
@@ -114,16 +115,17 @@ Content-Type: application/json
 
 | Task | Method | Endpoint | Access | Description |
 |---|---|---|---|---|
-| `FORM-BE-05` | `POST` | `/forms/{formId}/publish` | Super Admin / CoE Admin (own CoE) | Publish `DRAFT` form to `ACTIVE` (`?requireNps=true` default) |
-| `FORM-BE-05` | `POST` | `/forms/{formId}/retire` | Super Admin / CoE Admin (own CoE) | Retire `ACTIVE` form to `RETIRED` |
-| `FORM-BE-06` | `GET` | `/forms/{formId}/processing-spec` | Super Admin / CoE Admin (own CoE) | Get `processing_spec_json` |
-| `FORM-BE-06` | `PUT` | `/forms/{formId}/processing-spec` | Super Admin / CoE Admin (own CoE) | Validate and save `processing_spec_json` |
-| `FORM-BE-07` | `GET` | `/forms/{formId}/assignments` | Super Admin / CoE Admin (own CoE) | List labs assigned to form |
-| `FORM-BE-07` | `POST` | `/forms/{formId}/assignments` | **Super Admin only** | Add lab assignments to `ACTIVE` form |
-| `FORM-BE-07` | `PUT` | `/forms/{formId}/assignments` | **Super Admin only** | Replace full lab assignment set on `ACTIVE` form |
-| `FORM-BE-07` | `DELETE` | `/forms/{formId}/assignments/{labId}` | **Super Admin only** | Unassign a single lab from form |
-| `FORM-BE-07` | `GET` | `/forms/unassigned-labs` | Super Admin / CoE Admin (own CoE) | List labs in scope without an `ACTIVE` form |
-| `FORM-BE-08` | `GET` | `/forms/{formId}/render` | Super Admin / CoE Admin (own CoE) | Get cached learner-ready render payload |
+| `FORM-BE-05` | `POST` | `/forms/{formId}/publish` | **Survey Admin only** | Publish `DRAFT` form to `ACTIVE` (`?requireNps=true` default) |
+| `FORM-BE-05` | `POST` | `/forms/{formId}/retire` | **Survey Admin only** | Retire `ACTIVE` form to `RETIRED` |
+| `FORM-BE-06` | `GET` | `/forms/{formId}/processing-spec` | Survey Admin / CoE Admin (own CoE) | Get `processing_spec_json` |
+| `FORM-BE-06` | `PUT` | `/forms/{formId}/processing-spec` | **Survey Admin only** | Validate and save `processing_spec_json` |
+| `FORM-BE-07` | `GET` | `/forms/{formId}/assignments` | Survey Admin / CoE Admin (own CoE) | List labs assigned to form |
+| `FORM-BE-07` | `POST` | `/forms/{formId}/assignments` | **Survey Admin only** | Add lab assignments to `ACTIVE` form |
+| `FORM-BE-07` | `PUT` | `/forms/{formId}/assignments` | **Survey Admin only** | Replace full lab assignment set on `ACTIVE` form |
+| `FORM-BE-07` | `DELETE` | `/forms/{formId}/assignments/{labId}` | **Survey Admin only** | Unassign a single lab from form |
+| `FORM-BE-07` | `GET` | `/forms/unassigned-labs` | Survey Admin / CoE Admin (own CoE) | List labs in scope without an `ACTIVE` form |
+| `FORM-BE-08` | `GET` | `/forms/{formId}/render` | Survey Admin / CoE Admin (own CoE) | Get cached learner-ready render payload |
+| `UC-02` | `GET` | `/master-data/labs/{labId}/learners` | Survey Admin / CoE Admin (own CoE) | List student roster (`learnerId`, `name`, `email`) for a lab |
 
 ---
 
@@ -256,11 +258,11 @@ Content-Type: application/json
 
 ---
 
-### 6.4 `FORM-BE-07` — Assign Form to Labs (Super Admin Only)
+### 6.4 `FORM-BE-07` — Assign Form to Labs (Survey Admin Only)
 
 #### A. Add Lab Assignments
 - **Request:** `POST {{baseUrl}}/forms/{{formId}}/assignments`
-- **Auth:** `SUPER_ADMIN`
+- **Auth:** `SURVEY_ADMIN`
 - **Body:**
 ```json
 {
@@ -279,7 +281,7 @@ Content-Type: application/json
       "labCode": "B1P1",
       "learnerCount": 16,
       "assignedByUserId": 1,
-      "assignedByName": "Super Admin",
+      "assignedByName": "Survey Admin",
       "assignedAt": "2026-12-16T06:35:00Z"
     },
     {
@@ -288,7 +290,7 @@ Content-Type: application/json
       "labCode": "B1P2",
       "learnerCount": 15,
       "assignedByUserId": 1,
-      "assignedByName": "Super Admin",
+      "assignedByName": "Survey Admin",
       "assignedAt": "2026-12-16T06:35:00Z"
     }
   ]
@@ -297,7 +299,7 @@ Content-Type: application/json
 
 #### B. Replace Full Lab Assignment Set
 - **Request:** `PUT {{baseUrl}}/forms/{{formId}}/assignments`
-- **Auth:** `SUPER_ADMIN`
+- **Auth:** `SURVEY_ADMIN`
 - **Body:**
 ```json
 {
@@ -307,11 +309,11 @@ Content-Type: application/json
 
 #### C. List Assigned Labs on a Form
 - **Request:** `GET {{baseUrl}}/forms/{{formId}}/assignments`
-- **Auth:** `SUPER_ADMIN` or `COE_ADMIN` (own CoE)
+- **Auth:** `SURVEY_ADMIN` or `COE_ADMIN` (own CoE)
 
 #### D. Unassign a Single Lab
 - **Request:** `DELETE {{baseUrl}}/forms/{{formId}}/assignments/{{labId}}`
-- **Auth:** `SUPER_ADMIN`
+- **Auth:** `SURVEY_ADMIN`
 - **Expected Response (`200 OK`):**
 ```json
 {
@@ -323,7 +325,7 @@ Content-Type: application/json
 
 #### E. List Unassigned Labs in Scope
 - **Request:** `GET {{baseUrl}}/forms/unassigned-labs?coeId={{coeId}}&labTypeId={{labTypeId}}&academicYearId={{academicYearId}}&semesterId={{semesterId}}`
-- **Auth:** `SUPER_ADMIN` or `COE_ADMIN` (own CoE)
+- **Auth:** `SURVEY_ADMIN` or `COE_ADMIN` (own CoE)
 - **Expected Response (`200 OK`):** Returns `LabDto[]` in that scope not currently assigned to an `ACTIVE` form.
 
 - **Negative Test Cases (`FORM-BE-07`):**
@@ -337,7 +339,7 @@ Content-Type: application/json
 
 ### 6.5 `FORM-BE-08` — Render Payload Endpoint
 - **Request:** `GET {{baseUrl}}/forms/{{formId}}/render`
-- **Auth:** `SUPER_ADMIN` or `COE_ADMIN` (own CoE)
+- **Auth:** `SURVEY_ADMIN` or `COE_ADMIN` (own CoE)
 - **Expected Response (`200 OK`):**
 ```json
 {
@@ -411,11 +413,11 @@ Content-Type: application/json
 
 ## 7. Quick Postman Verification Checklist
 
-- [ ] `POST /auth/login` as `SUPER_ADMIN` and save `accessToken`.
+- [ ] `POST /auth/login` as `SURVEY_ADMIN` and save `accessToken`.
 - [ ] `GET /forms/{{formId}}/render` on `DRAFT` form (live preview works, `rewordedText` overrides `question.text`).
 - [ ] `PUT /forms/{{formId}}/processing-spec` with valid STEP spec (`200 OK`) and invalid type rule (`400 Bad Request`).
 - [ ] `POST /forms/{{formId}}/publish` fails on empty/non-NPS form (`400`), succeeds with valid questions (`200 ACTIVE`).
-- [ ] `POST /forms/{{formId}}/assignments` fails as `COE_ADMIN` (`403`) and out-of-scope lab (`400`), succeeds as `SUPER_ADMIN` (`200`).
+- [ ] `POST /forms/{{formId}}/assignments` fails as `COE_ADMIN` or `SUPER_ADMIN` (`403`) and out-of-scope lab (`400`), succeeds as `SURVEY_ADMIN` (`200`).
 - [ ] `GET /forms/unassigned-labs` excludes newly assigned labs.
 - [ ] `PUT /forms/{{formId}}/assignments` and `DELETE /forms/{{formId}}/assignments/{{labId}}` update assignments cleanly.
 - [ ] `GET /forms/{{formId}}/render` on `ACTIVE` form returns cached learner payload.
