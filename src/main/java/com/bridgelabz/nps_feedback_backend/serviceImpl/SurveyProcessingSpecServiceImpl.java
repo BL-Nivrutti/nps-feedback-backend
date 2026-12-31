@@ -54,6 +54,7 @@ public class SurveyProcessingSpecServiceImpl implements SurveyProcessingSpecServ
     @Override
     @Transactional
     public ProcessingSpecDto saveProcessingSpec(Long formId, ProcessingSpecDto spec) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm form = findAccessibleForm(formId);
         if (form.getStatus() == FormStatus.RETIRED) {
             throw new BadRequestException("Cannot update processing spec on a RETIRED survey form");

@@ -96,7 +96,7 @@ class SurveyAssignmentServiceImplTest {
     @Test
     void assignLabsRejectsNonSuperAdmin() {
         doThrow(new ForbiddenAccessException("Only Super Admin can perform this action"))
-                .when(coeScopeGuard).assertCanManageSurveyAssignments();
+                .when(coeScopeGuard).assertSurveyAdmin();
 
         assertThatThrownBy(() -> assignmentService.assignLabs(10L, List.of(1001L)))
                 .isInstanceOf(ForbiddenAccessException.class);

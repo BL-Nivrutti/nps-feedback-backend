@@ -47,9 +47,10 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 	@Override
 	public List<BankResponse> getBanks(Long coeId, Long semesterId, boolean includeArchived) {
 		CurrentUser user = currentUserProvider.getCurrentUser();
+		assertCanUseQuestionBanks(user);
 		List<QuestionBank> banks;
 
-		if (user.hasGlobalAccess()) {
+		if (user.isSurveyAdmin()) {
 			banks = bankRepository.findAllFiltered(coeId, semesterId, includeArchived);
 		} else if (coeId != null) {
 			if (!user.canAccessCoe(coeId)) {
@@ -173,20 +174,28 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 				.orElseThrow(() -> new ResourceNotFoundException("Question bank not found: " + bankId));
 	}
 
+	private void assertCanUseQuestionBanks(CurrentUser user) {
+		if (!user.canAccessQuestionBanks()) {
+			throw new ForbiddenActionException("Super Admin does not have access to question banks");
+		}
+	}
+
 	private void assertCanView(CurrentUser user, QuestionBank bank) {
-		// Shared banks (coeId == null) are visible to all admins; CoE banks require
-		// matching CoE or Super Admin.
+		assertCanUseQuestionBanks(user);
+		// Shared banks (coeId == null) are visible to SURVEY_ADMIN and COE_ADMIN; CoE banks require
+		// matching CoE or SURVEY_ADMIN.
 		if (bank.getCoeId() != null && !user.canAccessCoe(bank.getCoeId())) {
 			throw new ForbiddenActionException("You do not have access to this question bank");
 		}
 	}
 
 	private void assertCanManageScope(CurrentUser user, Long targetCoeId) {
-		if (user.hasGlobalAccess()) {
+		assertCanUseQuestionBanks(user);
+		if (user.isSurveyAdmin()) {
 			return;
 		}
 		if (targetCoeId == null) {
-			throw new ForbiddenActionException("Only Super Admin or Survey Admin can create or modify shared question banks");
+			throw new ForbiddenActionException("Only Survey Admin can create or modify shared question banks");
 		}
 		if (!user.canAccessCoe(targetCoeId)) {
 			throw new ForbiddenActionException("CoE Admin can only manage question banks within their assigned CoE");

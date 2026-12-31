@@ -84,13 +84,14 @@ public class QuestionServiceImpl implements QuestionService {
 		boolean includeArchived
 	) {
 		CurrentUser user = currentUserProvider.getCurrentUser();
+		assertCanUseQuestionBanks(user);
 		if (bankId != null) {
 			QuestionBank bank = findBankOrThrow(bankId);
 			assertCanViewBank(user, bank);
 		}
 
 		List<Question> questions = questionRepository.searchVisibleQuestions(
-			user.hasGlobalAccess(),
+			user.isSurveyAdmin(),
 			user.coeId(),
 			bankId,
 			type,
@@ -529,18 +530,26 @@ public class QuestionServiceImpl implements QuestionService {
 			.orElseThrow(() -> new ResourceNotFoundException("Question not found: " + questionId));
 	}
 
+	private void assertCanUseQuestionBanks(CurrentUser user) {
+		if (!user.canAccessQuestionBanks()) {
+			throw new ForbiddenActionException("Super Admin does not have access to question banks");
+		}
+	}
+
 	private void assertCanViewBank(CurrentUser user, QuestionBank bank) {
+		assertCanUseQuestionBanks(user);
 		if (bank.getCoeId() != null && !user.canAccessCoe(bank.getCoeId())) {
 			throw new ForbiddenActionException("You do not have access to questions in this bank");
 		}
 	}
 
 	private void assertCanManageBank(CurrentUser user, QuestionBank bank) {
-		if (user.hasGlobalAccess()) {
+		assertCanUseQuestionBanks(user);
+		if (user.isSurveyAdmin()) {
 			return;
 		}
 		if (bank.getCoeId() == null) {
-			throw new ForbiddenActionException("Only Super Admin or Survey Admin can manage questions in a shared bank");
+			throw new ForbiddenActionException("Only Survey Admin can manage questions in a shared bank");
 		}
 		if (!user.canAccessCoe(bank.getCoeId())) {
 			throw new ForbiddenActionException("CoE Admin can only manage questions in their assigned CoE's banks");

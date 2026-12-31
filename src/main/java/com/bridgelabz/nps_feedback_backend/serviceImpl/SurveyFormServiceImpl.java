@@ -82,7 +82,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     @Override
     @Transactional
     public SurveyFormResponse createForm(CreateSurveyFormRequest request) {
-        coeScopeGuard.assertCanAccessCoe(request.getCoeId());
+        coeScopeGuard.assertSurveyAdmin();
 
         if (!masterDataClient.existsScopeEntities(
                 request.getCoeId(),
@@ -137,6 +137,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     @Override
     @Transactional
     public SurveyFormResponse updateForm(Long formId, UpdateSurveyFormRequest request) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm form = findAccessibleForm(formId);
 
         if (form.getStatus() == FormStatus.RETIRED) {
@@ -179,6 +180,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     @Override
     @Transactional
     public List<FormQuestionResponse> updateFormQuestions(Long formId, UpdateFormQuestionsRequest request) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm form = findAccessibleForm(formId);
 
         if (form.getStatus() == FormStatus.RETIRED) {
@@ -228,7 +230,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
                 .collect(Collectors.toMap(Question::getQuestionId, Function.identity()));
 
         CustomUserDetails currentUser = coeScopeGuard.getCurrentUser();
-        boolean hasGlobalAccess = coeScopeGuard.hasGlobalAccess();
+        boolean isSurveyAdmin = coeScopeGuard.isSurveyAdmin();
 
         for (Long qId : requestedIds) {
             Question question = questionMap.get(qId);
@@ -239,7 +241,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
             if (question.isArchived() || bank.isArchived()) {
                 throw new BadRequestException("Archived question or bank cannot be added: " + qId);
             }
-            if (!canUserSeeBank(hasGlobalAccess, currentUser.getCoeId(), bank)) {
+            if (!canUserSeeBank(isSurveyAdmin, currentUser.getCoeId(), bank)) {
                 throw new ForbiddenAccessException(
                         "Access denied: question " + qId + " belongs to a bank you cannot access");
             }
@@ -287,6 +289,7 @@ public class SurveyFormServiceImpl implements SurveyFormService {
     @Override
     @Transactional
     public SurveyFormResponse createNewVersion(Long formId) {
+        coeScopeGuard.assertSurveyAdmin();
         SurveyForm source = findAccessibleForm(formId);
 
         if (source.getStatus() == FormStatus.RETIRED) {

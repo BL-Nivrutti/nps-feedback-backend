@@ -33,13 +33,17 @@ public class CoeScopeGuard {
 
     /**
      * Resolves the effective CoE ID for query filtering:
-     * - SUPER_ADMIN / SURVEY_ADMIN: returns requestedCoeId (null means all CoEs).
+     * - SURVEY_ADMIN: returns requestedCoeId (null means all CoEs).
      * - COE_ADMIN: always forces their own CoE ID; throws 403 if requesting another CoE.
+     * - SUPER_ADMIN: denied (reserved strictly for admin user management).
      */
     public Long resolveEffectiveCoeId(Long requestedCoeId) {
         CustomUserDetails user = getCurrentUser();
-        if (user.getRole() == Role.SUPER_ADMIN || user.getRole() == Role.SURVEY_ADMIN) {
+        if (user.getRole() == Role.SURVEY_ADMIN) {
             return requestedCoeId;
+        }
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw new ForbiddenAccessException("Super Admin does not have access to survey or CoE master data resources");
         }
         Long ownCoeId = requireOwnCoeId(user);
         if (requestedCoeId != null && !requestedCoeId.equals(ownCoeId)) {
@@ -49,13 +53,18 @@ public class CoeScopeGuard {
     }
 
     /**
-     * Verifies the current admin can access/mutate a resource belonging to resourceCoeId.
-     * SUPER_ADMIN and SURVEY_ADMIN have global access across all CoEs.
+     * Verifies the current admin can view a resource belonging to resourceCoeId:
+     * - SURVEY_ADMIN: global access across all CoEs.
+     * - COE_ADMIN: own CoE only.
+     * - SUPER_ADMIN: denied (reserved strictly for admin user management).
      */
     public void assertCanAccessCoe(Long resourceCoeId) {
         CustomUserDetails user = getCurrentUser();
-        if (user.getRole() == Role.SUPER_ADMIN || user.getRole() == Role.SURVEY_ADMIN) {
+        if (user.getRole() == Role.SURVEY_ADMIN) {
             return;
+        }
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw new ForbiddenAccessException("Super Admin does not have access to survey or CoE resources");
         }
         Long ownCoeId = requireOwnCoeId(user);
         if (resourceCoeId == null || !resourceCoeId.equals(ownCoeId)) {
@@ -69,9 +78,9 @@ public class CoeScopeGuard {
         }
     }
 
-    public void assertCanManageSurveyAssignments() {
-        if (!hasGlobalAccess()) {
-            throw new ForbiddenAccessException("Only Super Admin or Survey Admin can perform this action");
+    public void assertSurveyAdmin() {
+        if (!isSurveyAdmin()) {
+            throw new ForbiddenAccessException("Only Survey Admin can perform this action");
         }
     }
 
