@@ -10,6 +10,19 @@ import org.springframework.data.jpa.repository.Query;
 
 class SessionQueryTest {
     @Test
+    void loginAndRotationUsePlainTiDbRowLocks() throws ReflectiveOperationException {
+        for (var method : new java.lang.reflect.Method[]{
+                AppUserRepository.class.getMethod("findForLogin", String.class),
+                RefreshTokenRepository.class.getMethod("findByTokenHash", String.class)}) {
+            var query = method.getAnnotation(Query.class);
+            org.junit.jupiter.api.Assertions.assertTrue(query.nativeQuery());
+            org.junit.jupiter.api.Assertions.assertTrue(query.value().strip().endsWith("FOR UPDATE"));
+            org.junit.jupiter.api.Assertions.assertNull(
+                    method.getAnnotation(org.springframework.data.jpa.repository.Lock.class));
+        }
+    }
+
+    @Test
     void validateQueriesWithoutDatabaseConnection() {
         var config = new Configuration().addAnnotatedClass(AppUser.class).addAnnotatedClass(RefreshToken.class)
                 .setProperty("hibernate.dialect", "org.hibernate.dialect.MySQLDialect")
@@ -19,7 +32,7 @@ class SessionQueryTest {
             for (Class<?> type : new Class<?>[]{RefreshTokenRepository.class, AppUserRepository.class}) {
                 for (var method : type.getDeclaredMethods()) {
                     var query = method.getAnnotation(Query.class);
-                    if (query == null) continue;
+                    if (query == null || query.nativeQuery()) continue;
                     if (query.value().toLowerCase().startsWith("update")) session.createMutationQuery(query.value());
                     else session.createSelectionQuery(query.value());
                 }
