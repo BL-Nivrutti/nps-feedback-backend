@@ -2,9 +2,7 @@ package com.bridgelabz.nps_feedback_backend.repository;
 
 import com.bridgelabz.nps_feedback_backend.entity.RefreshToken;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
-import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,8 +14,12 @@ import java.util.Optional;
 @Repository
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from RefreshToken r join fetch r.user where r.tokenHash = :hash")
+    // TiDB requires plain FOR UPDATE here. Hibernate adds an unsupported OF alias.
+    @Query(value = """
+            SELECT r.* FROM refresh_token r
+            JOIN app_user u ON u.user_id = r.user_id
+            WHERE r.token_hash = :hash FOR UPDATE
+            """, nativeQuery = true)
     Optional<RefreshToken> findByTokenHash(@Param("hash") String tokenHash);
 
     @Query("""
