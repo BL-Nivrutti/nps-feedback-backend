@@ -3,8 +3,12 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
 import com.bridgelabz.nps_feedback_backend.dto.InvitationGenerationResponse;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LabDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LearnerDto;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveInvitationAdminResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveLabLinkAdminResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveLabResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignment;
@@ -14,6 +18,7 @@ import com.bridgelabz.nps_feedback_backend.entity.SurveyInvitation;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyWave;
 import com.bridgelabz.nps_feedback_backend.entity.WaveLab;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
+import com.bridgelabz.nps_feedback_backend.enums.InvitationDeliveryStatus;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.enums.WaveStatus;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
@@ -25,6 +30,7 @@ import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyInvitationRepository;
+import com.bridgelabz.nps_feedback_backend.repository.SurveyResponseRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyWaveRepository;
 import com.bridgelabz.nps_feedback_backend.repository.WaveLabRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
@@ -68,6 +74,8 @@ class SurveyWaveServiceImplTest {
     @Mock
     private SurveyInvitationRepository surveyInvitationRepository;
     @Mock
+    private SurveyResponseRepository surveyResponseRepository;
+    @Mock
     private MasterDataClient masterDataClient;
     @Mock
     private AppUserRepository appUserRepository;
@@ -99,6 +107,7 @@ class SurveyWaveServiceImplTest {
                 surveyAssignmentRepository,
                 waveLabRepository,
                 surveyInvitationRepository,
+                surveyResponseRepository,
                 masterDataClient,
                 appUserRepository,
                 new SurveyWaveMapper(),
@@ -692,6 +701,175 @@ class SurveyWaveServiceImplTest {
         assertThatThrownBy(() -> service.generateInvitations(50L))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("concurrent request");
+    }
+
+    @Test
+    void listWaveLabLinks_returnsGroupedCountsWithoutNPlusOne() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1000000000000001").active(true).build();
+        WaveLab wl2 = WaveLab.builder().waveLabId(2L).wave(activeWave).labId(1002L).linkToken("LabTok2000000000000002").active(false).build();
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1, wl2));
+        when(surveyResponseRepository.countResponsesGroupedByLab(50L))
+                .thenReturn(List.<Object[]>of(new Object[]{1001L, 5L}));
+        when(surveyInvitationRepository.countInvitationsAndRespondedGroupedByLab(50L))
+                .thenReturn(List.<Object[]>of(new Object[]{1001L, 10L, 4L}, new Object[]{1002L, 8L, 0L}));
+        when(masterDataClient.getLabsByScope(101L, 1L, 3L, 5L)).thenReturn(List.of(
+                new LabDto(1001L, "B1P1", 101L, 1L, 3L, 5L, 10),
+                new LabDto(1002L, "B1P2", 101L, 1L, 3L, 5L, 8)));
+
+        List<WaveLabLinkAdminResponse> links = service.listWaveLabLinks(50L);
+
+        assertThat(links).hasSize(2);
+        assertThat(links.get(0).getLabCode()).isEqualTo("B1P1");
+        assertThat(links.get(0).getInvitedCount()).isEqualTo(10L);
+        assertThat(links.get(0).getRespondedCount()).isEqualTo(4L);
+        assertThat(links.get(0).getResponseCount()).isEqualTo(5L);
+        assertThat(links.get(1).getLabCode()).isEqualTo("B1P2");
+        assertThat(links.get(1).isActive()).isFalse();
+        assertThat(links.get(1).getResponseCount()).isEqualTo(0L);
+        verify(surveyResponseRepository, times(1)).countResponsesGroupedByLab(50L);
+        verify(surveyInvitationRepository, times(1)).countInvitationsAndRespondedGroupedByLab(50L);
+    }
+
+    @Test
+    void listLabInvitations_returnsTokenForSurveyAdminAndComputesRespondedStatus() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        SurveyInvitation pending = SurveyInvitation.builder()
+                .invitationId(1L).wave(activeWave).labId(1001L).learnerId("MOCK-001")
+                .learnerName("Aarav").learnerEmail("aarav@example.edu").token("SecretTok1000000000001")
+                .active(true).deliveryStatus(InvitationDeliveryStatus.DELIVERED).build();
+        SurveyInvitation responded = SurveyInvitation.builder()
+                .invitationId(2L).wave(activeWave).labId(1001L).learnerId("MOCK-002")
+                .learnerName("Diya").learnerEmail("diya@example.edu").token("SecretTok2000000000002")
+                .active(true).deliveryStatus(InvitationDeliveryStatus.DELIVERED).respondedAt(Instant.now()).build();
+        CustomUserDetails surveyAdmin = new CustomUserDetails(7L, "sa@nps.edu", "h", Role.SURVEY_ADMIN, null, true);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(wl1));
+        when(coeScopeGuard.getCurrentUser()).thenReturn(surveyAdmin);
+        when(surveyInvitationRepository.findByWaveWaveIdAndLabIdOrderByInvitationIdAsc(50L, 1001L))
+                .thenReturn(List.of(pending, responded));
+        when(masterDataClient.getLabsByScope(101L, 1L, 3L, 5L)).thenReturn(List.of());
+
+        List<WaveInvitationAdminResponse> result = service.listLabInvitations(50L, 1001L);
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getToken()).isEqualTo("SecretTok1000000000001");
+        assertThat(result.get(0).getStatus()).isEqualTo("DELIVERED");
+        assertThat(result.get(1).getToken()).isEqualTo("SecretTok2000000000002");
+        assertThat(result.get(1).getStatus()).isEqualTo("RESPONDED");
+    }
+
+    @Test
+    void listLabInvitations_masksTokenForCoeAdmin() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        SurveyInvitation pending = SurveyInvitation.builder()
+                .invitationId(1L).wave(activeWave).labId(1001L).learnerId("MOCK-001")
+                .learnerName("Aarav").learnerEmail("aarav@example.edu").token("SecretTok1000000000001")
+                .active(true).deliveryStatus(InvitationDeliveryStatus.SENT).build();
+        CustomUserDetails coeAdmin = new CustomUserDetails(8L, "coe@nps.edu", "h", Role.COE_ADMIN, 101L, true);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(wl1));
+        when(coeScopeGuard.getCurrentUser()).thenReturn(coeAdmin);
+        when(surveyInvitationRepository.findByWaveWaveIdAndLabIdOrderByInvitationIdAsc(50L, 1001L))
+                .thenReturn(List.of(pending));
+        when(masterDataClient.getLabsByScope(101L, 1L, 3L, 5L)).thenReturn(List.of());
+
+        List<WaveInvitationAdminResponse> result = service.listLabInvitations(50L, 1001L);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getToken()).isNull();
+        assertThat(result.get(0).getStatus()).isEqualTo("SENT");
+    }
+
+    @Test
+    void regenerateLabLink_replacesTokenAndReenablesLink() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab disabled = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L)
+                .linkToken("OldLabTok0000000000001").active(false).disabledAt(Instant.now()).build();
+
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(disabled));
+        when(linkTokenGenerator.generateToken()).thenReturn("NewLabTok0000000000002");
+        when(waveLabRepository.saveAndFlush(any(WaveLab.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WaveLabResponse res = service.regenerateLabLink(50L, 1001L);
+
+        assertThat(res.getLinkToken()).isEqualTo("NewLabTok0000000000002");
+        assertThat(res.isActive()).isTrue();
+        assertThat(res.getDisabledAt()).isNull();
+    }
+
+    @Test
+    void disableLabLink_setsInactiveAndDisabledAt() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab active = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L)
+                .linkToken("LabTok0000000000000001").active(true).build();
+
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(active));
+        when(waveLabRepository.saveAndFlush(any(WaveLab.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WaveLabResponse res = service.disableLabLink(50L, 1001L);
+
+        assertThat(res.isActive()).isFalse();
+        assertThat(res.getDisabledAt()).isNotNull();
+    }
+
+    @Test
+    void regenerateInvitationLink_throwsConflictWhenAlreadyResponded() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        SurveyInvitation responded = SurveyInvitation.builder()
+                .invitationId(99L).wave(activeWave).labId(1001L).learnerId("MOCK-099")
+                .respondedAt(Instant.now()).build();
+
+        when(linkTokenGenerator.generateToken()).thenReturn("NewInvTok0000000000001");
+        when(surveyInvitationRepository.regenerateTokenIfNotResponded(99L, 50L, "NewInvTok0000000000001", "hash-NewInvTok0000000000001"))
+                .thenReturn(0);
+        when(surveyInvitationRepository.findByInvitationIdAndWaveWaveId(99L, 50L))
+                .thenReturn(Optional.of(responded));
+
+        assertThatThrownBy(() -> service.regenerateInvitationLink(50L, 99L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("already been responded");
+    }
+
+    @Test
+    void disableInvitationLink_updatesAtomicallyAndReturnsDisabledState() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        SurveyInvitation disabled = SurveyInvitation.builder()
+                .invitationId(77L).wave(activeWave).labId(1001L).learnerId("MOCK-077")
+                .learnerName("Nikhil").learnerEmail("nikhil@example.edu")
+                .token("Tok7700000000000000001").active(false).disabledAt(Instant.now())
+                .deliveryStatus(InvitationDeliveryStatus.SENT).build();
+
+        when(surveyInvitationRepository.disableIfNotResponded(any(), any(), any())).thenReturn(1);
+        when(surveyInvitationRepository.findByInvitationIdAndWaveWaveId(77L, 50L))
+                .thenReturn(Optional.of(disabled));
+        when(masterDataClient.getLabsByScope(101L, 1L, 3L, 5L)).thenReturn(List.of());
+
+        WaveInvitationAdminResponse res = service.disableInvitationLink(50L, 77L);
+
+        assertThat(res.isActive()).isFalse();
+        assertThat(res.getDisabledAt()).isNotNull();
+        assertThat(res.getStatus()).isEqualTo("SENT");
     }
 
     private SurveyForm buildForm(Long formId, Long coeId, FormStatus status) {

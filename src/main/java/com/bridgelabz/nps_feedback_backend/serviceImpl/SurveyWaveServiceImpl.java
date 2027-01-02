@@ -3,8 +3,11 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
 import com.bridgelabz.nps_feedback_backend.dto.InvitationGenerationResponse;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LabDto;
 import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LearnerDto;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveInvitationAdminResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveLabLinkAdminResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveLabResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
@@ -15,6 +18,7 @@ import com.bridgelabz.nps_feedback_backend.entity.SurveyWave;
 import com.bridgelabz.nps_feedback_backend.entity.WaveLab;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
 import com.bridgelabz.nps_feedback_backend.enums.InvitationDeliveryStatus;
+import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.enums.WaveStatus;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
@@ -24,6 +28,7 @@ import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyInvitationRepository;
+import com.bridgelabz.nps_feedback_backend.repository.SurveyResponseRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyWaveRepository;
 import com.bridgelabz.nps_feedback_backend.repository.WaveLabRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
@@ -65,6 +70,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
     private final SurveyAssignmentRepository surveyAssignmentRepository;
     private final WaveLabRepository waveLabRepository;
     private final SurveyInvitationRepository surveyInvitationRepository;
+    private final SurveyResponseRepository surveyResponseRepository;
     private final MasterDataClient masterDataClient;
     private final AppUserRepository appUserRepository;
     private final SurveyWaveMapper surveyWaveMapper;
@@ -78,6 +84,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
             SurveyAssignmentRepository surveyAssignmentRepository,
             WaveLabRepository waveLabRepository,
             SurveyInvitationRepository surveyInvitationRepository,
+            SurveyResponseRepository surveyResponseRepository,
             MasterDataClient masterDataClient,
             AppUserRepository appUserRepository,
             SurveyWaveMapper surveyWaveMapper,
@@ -89,6 +96,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         this.surveyAssignmentRepository = surveyAssignmentRepository;
         this.waveLabRepository = waveLabRepository;
         this.surveyInvitationRepository = surveyInvitationRepository;
+        this.surveyResponseRepository = surveyResponseRepository;
         this.masterDataClient = masterDataClient;
         this.appUserRepository = appUserRepository;
         this.surveyWaveMapper = surveyWaveMapper;
@@ -451,6 +459,222 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         coeScopeGuard.assertCanAccessCoe(wave.getForm().getCoeId());
 
         return surveyWaveMapper.toResponse(wave);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WaveLabLinkAdminResponse> listWaveLabLinks(Long waveId) {
+        SurveyWave wave = findWaveOrThrow(waveId);
+        coeScopeGuard.assertCanAccessCoe(wave.getForm().getCoeId());
+
+        List<WaveLab> waveLabs = waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(waveId);
+        if (waveLabs.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, Long> responseCountsByLab = new HashMap<>();
+        for (Object[] row : surveyResponseRepository.countResponsesGroupedByLab(waveId)) {
+            responseCountsByLab.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+
+        Map<Long, Long> invitedCountsByLab = new HashMap<>();
+        Map<Long, Long> respondedCountsByLab = new HashMap<>();
+        for (Object[] row : surveyInvitationRepository.countInvitationsAndRespondedGroupedByLab(waveId)) {
+            Long labId = (Long) row[0];
+            invitedCountsByLab.put(labId, row[1] == null ? 0L : ((Number) row[1]).longValue());
+            respondedCountsByLab.put(labId, row[2] == null ? 0L : ((Number) row[2]).longValue());
+        }
+
+        Map<Long, String> labCodesById = loadLabCodes(wave.getForm());
+
+        return waveLabs.stream()
+                .map(wl -> WaveLabLinkAdminResponse.builder()
+                        .waveLabId(wl.getWaveLabId())
+                        .waveId(waveId)
+                        .labId(wl.getLabId())
+                        .labCode(labCodesById.getOrDefault(wl.getLabId(), "Lab #" + wl.getLabId()))
+                        .linkToken(wl.getLinkToken())
+                        .active(wl.isActive())
+                        .disabledAt(wl.getDisabledAt())
+                        .invitedCount(invitedCountsByLab.getOrDefault(wl.getLabId(), 0L))
+                        .respondedCount(respondedCountsByLab.getOrDefault(wl.getLabId(), 0L))
+                        .responseCount(responseCountsByLab.getOrDefault(wl.getLabId(), 0L))
+                        .createdAt(wl.getCreatedAt())
+                        .build())
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WaveInvitationAdminResponse> listLabInvitations(Long waveId, Long labId) {
+        SurveyWave wave = findWaveOrThrow(waveId);
+        coeScopeGuard.assertCanAccessCoe(wave.getForm().getCoeId());
+
+        waveLabRepository.findByWaveWaveIdAndLabId(waveId, labId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Lab " + labId + " is not attached to wave " + waveId));
+
+        // Per UC-01 / UC-05: raw personal submission tokens are visible only to SURVEY_ADMIN.
+        boolean includeToken = coeScopeGuard.getCurrentUser().getRole() == Role.SURVEY_ADMIN;
+        String labCode = loadLabCodes(wave.getForm()).getOrDefault(labId, "Lab #" + labId);
+
+        return surveyInvitationRepository.findByWaveWaveIdAndLabIdOrderByInvitationIdAsc(waveId, labId).stream()
+                .map(inv -> toInvitationAdminResponse(inv, labCode, includeToken))
+                .toList();
+    }
+
+    @Override
+    public WaveLabResponse regenerateLabLink(Long waveId, Long labId) {
+        coeScopeGuard.assertSurveyAdmin();
+
+        for (int attempt = 1; attempt <= MAX_TOKEN_ATTEMPTS; attempt++) {
+            try {
+                return requiresNewTx.execute(status -> {
+                    WaveLab waveLab = waveLabRepository.findByWaveWaveIdAndLabId(waveId, labId)
+                            .orElseThrow(() -> new ResourceNotFoundException(
+                                    "Lab link not found for wave " + waveId + " and lab " + labId));
+                    waveLab.setLinkToken(linkTokenGenerator.generateToken());
+                    waveLab.setActive(true);
+                    waveLab.setDisabledAt(null);
+                    return toWaveLabResponse(waveLabRepository.saveAndFlush(waveLab));
+                });
+            } catch (DataIntegrityViolationException ex) {
+                if (!hasConstraintViolation(ex, WAVE_LAB_TOKEN_CONSTRAINT)) {
+                    throw ex;
+                }
+                if (attempt == MAX_TOKEN_ATTEMPTS) {
+                    throw new ConflictException(
+                            "Could not generate a unique lab link token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                }
+            }
+        }
+
+        throw new ConflictException(
+                "Could not generate a unique lab link token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+    }
+
+    @Override
+    @Transactional
+    public WaveLabResponse disableLabLink(Long waveId, Long labId) {
+        coeScopeGuard.assertSurveyAdmin();
+
+        WaveLab waveLab = waveLabRepository.findByWaveWaveIdAndLabId(waveId, labId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Lab link not found for wave " + waveId + " and lab " + labId));
+        if (waveLab.isActive()) {
+            waveLab.setActive(false);
+            waveLab.setDisabledAt(Instant.now());
+            waveLab = waveLabRepository.saveAndFlush(waveLab);
+        }
+        return toWaveLabResponse(waveLab);
+    }
+
+    @Override
+    public WaveInvitationAdminResponse regenerateInvitationLink(Long waveId, Long invitationId) {
+        coeScopeGuard.assertSurveyAdmin();
+
+        for (int attempt = 1; attempt <= MAX_TOKEN_ATTEMPTS; attempt++) {
+            try {
+                return requiresNewTx.execute(status -> {
+                    String newToken = linkTokenGenerator.generateToken();
+                    String newTokenHash = linkTokenGenerator.hashToken(newToken);
+                    int updated = surveyInvitationRepository.regenerateTokenIfNotResponded(
+                            invitationId, waveId, newToken, newTokenHash);
+                    if (updated == 0) {
+                        resolveInvitationConflictOrNotFound(waveId, invitationId,
+                                "Cannot regenerate link for an invitation that has already been responded to");
+                    }
+                    SurveyInvitation saved = surveyInvitationRepository
+                            .findByInvitationIdAndWaveWaveId(invitationId, waveId)
+                            .orElseThrow(() -> new ResourceNotFoundException(
+                                    "Invitation not found with id " + invitationId + " in wave " + waveId));
+                    String labCode = loadLabCodes(saved.getWave().getForm())
+                            .getOrDefault(saved.getLabId(), "Lab #" + saved.getLabId());
+                    return toInvitationAdminResponse(saved, labCode, true);
+                });
+            } catch (DataIntegrityViolationException ex) {
+                if (!hasConstraintViolation(ex, INVITATION_TOKEN_CONSTRAINT)
+                        && !hasConstraintViolation(ex, INVITATION_TOKEN_HASH_CONSTRAINT)) {
+                    throw ex;
+                }
+                if (attempt == MAX_TOKEN_ATTEMPTS) {
+                    throw new ConflictException(
+                            "Could not generate a unique invitation token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                }
+            }
+        }
+
+        throw new ConflictException(
+                "Could not generate a unique invitation token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+    }
+
+    @Override
+    @Transactional
+    public WaveInvitationAdminResponse disableInvitationLink(Long waveId, Long invitationId) {
+        coeScopeGuard.assertSurveyAdmin();
+
+        int updated = surveyInvitationRepository.disableIfNotResponded(invitationId, waveId, Instant.now());
+        if (updated == 0) {
+            resolveInvitationConflictOrNotFound(waveId, invitationId,
+                    "Cannot disable link for an invitation that has already been responded to");
+        }
+        SurveyInvitation saved = surveyInvitationRepository
+                .findByInvitationIdAndWaveWaveId(invitationId, waveId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Invitation not found with id " + invitationId + " in wave " + waveId));
+        String labCode = loadLabCodes(saved.getWave().getForm())
+                .getOrDefault(saved.getLabId(), "Lab #" + saved.getLabId());
+        return toInvitationAdminResponse(saved, labCode, true);
+    }
+
+    private void resolveInvitationConflictOrNotFound(Long waveId, Long invitationId, String conflictMessage) {
+        SurveyInvitation existing = surveyInvitationRepository
+                .findByInvitationIdAndWaveWaveId(invitationId, waveId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Invitation not found with id " + invitationId + " in wave " + waveId));
+        if (existing.getRespondedAt() != null) {
+            throw new ConflictException(conflictMessage);
+        }
+        throw new ConflictException("Invitation could not be updated due to a concurrent change. Please retry.");
+    }
+
+    private WaveInvitationAdminResponse toInvitationAdminResponse(
+            SurveyInvitation inv, String labCode, boolean includeToken) {
+        String computedStatus = inv.getRespondedAt() != null
+                ? "RESPONDED"
+                : (inv.getDeliveryStatus() != null ? inv.getDeliveryStatus().name() : InvitationDeliveryStatus.NOT_SENT.name());
+        return WaveInvitationAdminResponse.builder()
+                .invitationId(inv.getInvitationId())
+                .waveId(inv.getWave().getWaveId())
+                .labId(inv.getLabId())
+                .labCode(labCode)
+                .learnerId(inv.getLearnerId())
+                .learnerName(inv.getLearnerName())
+                .learnerEmail(inv.getLearnerEmail())
+                .token(includeToken ? inv.getToken() : null)
+                .active(inv.isActive())
+                .disabledAt(inv.getDisabledAt())
+                .deliveryStatus(inv.getDeliveryStatus())
+                .status(computedStatus)
+                .sentAt(inv.getSentAt())
+                .respondedAt(inv.getRespondedAt())
+                .createdAt(inv.getCreatedAt())
+                .build();
+    }
+
+    private Map<Long, String> loadLabCodes(SurveyForm form) {
+        Map<Long, String> map = new HashMap<>();
+        List<LabDto> labs = masterDataClient.getLabsByScope(
+                form.getCoeId(), form.getLabTypeId(), form.getAcademicYearId(), form.getSemesterId());
+        if (labs == null) {
+            return map;
+        }
+        for (LabDto lab : labs) {
+            if (lab != null && lab.labId() != null && lab.code() != null) {
+                map.put(lab.labId(), lab.code());
+            }
+        }
+        return map;
     }
 
     private SurveyForm findFormOrThrow(Long formId) {
