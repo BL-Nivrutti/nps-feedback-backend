@@ -18,7 +18,7 @@ import java.util.Set;
 public class WaveFormWaveStatusLookup implements FormWaveStatusLookup {
 
     private static final Set<WaveStatus> RELEASED_STATUSES =
-            EnumSet.of(WaveStatus.ACTIVE, WaveStatus.PAUSED, WaveStatus.CLOSED);
+            EnumSet.of(WaveStatus.ACTIVE, WaveStatus.ON_HOLD, WaveStatus.CLOSED);
 
     private final SurveyWaveRepository surveyWaveRepository;
 

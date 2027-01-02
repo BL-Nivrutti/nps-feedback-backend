@@ -14,7 +14,7 @@ public interface WaveLabRepository extends JpaRepository<WaveLab, Long> {
 
     Optional<WaveLab> findByWaveWaveIdAndLabId(Long waveId, Long labId);
 
-    Optional<WaveLab> findByToken(String token);
+    Optional<WaveLab> findByLinkToken(String linkToken);
 
-    boolean existsByToken(String token);
+    boolean existsByLinkToken(String linkToken);
 }

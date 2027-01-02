@@ -328,13 +328,13 @@ class SurveyWaveServiceImplTest {
         WaveReleaseResponse response = service.releaseWave(50L);
 
         assertThat(response.getWave().getStatus()).isEqualTo(WaveStatus.ACTIVE);
-        assertThat(response.getWave().getReleasedBy()).isEqualTo(7L);
-        assertThat(response.getWave().getReleasedAt()).isNotNull();
+        assertThat(response.getWave().getStartedBy()).isEqualTo(7L);
+        assertThat(response.getWave().getStartedAt()).isNotNull();
         assertThat(response.getGeneratedLabLinks()).isEqualTo(2);
         assertThat(response.getExistingLabLinks()).isEqualTo(0);
         assertThat(response.getLabLinks()).hasSize(2);
-        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("TokenLabOne00000000001");
-        assertThat(response.getLabLinks().get(1).getToken()).isEqualTo("TokenLabTwo00000000002");
+        assertThat(response.getLabLinks().get(0).getLinkToken()).isEqualTo("TokenLabOne00000000001");
+        assertThat(response.getLabLinks().get(1).getLinkToken()).isEqualTo("TokenLabTwo00000000002");
         verify(transactionManager, times(1)).getTransaction(any(TransactionDefinition.class));
     }
 
@@ -368,7 +368,7 @@ class SurveyWaveServiceImplTest {
         WaveReleaseResponse response = service.releaseWave(50L);
 
         assertThat(response.getGeneratedLabLinks()).isEqualTo(1);
-        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("UniqueToken00000000002");
+        assertThat(response.getLabLinks().get(0).getLinkToken()).isEqualTo("UniqueToken00000000002");
         verify(waveLabRepository, times(2)).saveAllAndFlush(any());
         verify(transactionManager, times(2)).getTransaction(any(TransactionDefinition.class));
     }
@@ -473,7 +473,7 @@ class SurveyWaveServiceImplTest {
                 .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
         WaveLab existing = WaveLab.builder()
                 .waveLabId(401L).wave(scheduledWave).labId(1001L)
-                .token("ExistingToken000000001").active(true).build();
+                .linkToken("ExistingToken000000001").active(true).build();
 
         when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
         when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
@@ -486,7 +486,7 @@ class SurveyWaveServiceImplTest {
 
         assertThat(response.getGeneratedLabLinks()).isEqualTo(0);
         assertThat(response.getExistingLabLinks()).isEqualTo(1);
-        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("ExistingToken000000001");
+        assertThat(response.getLabLinks().get(0).getLinkToken()).isEqualTo("ExistingToken000000001");
     }
 
     @Test

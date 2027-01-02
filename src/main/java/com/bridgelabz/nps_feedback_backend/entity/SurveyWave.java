@@ -65,11 +65,11 @@ public class SurveyWave {
     private WaveStatus status = WaveStatus.SCHEDULED;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "released_by")
-    private AppUser releasedBy;
+    @JoinColumn(name = "started_by")
+    private AppUser startedBy;
 
-    @Column(name = "released_at")
-    private Instant releasedAt;
+    @Column(name = "started_at")
+    private Instant startedAt;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "created_by", nullable = false)

@@ -22,8 +22,8 @@ public class SurveyWaveResponse {
     private Instant startAt;
     private Instant endAt;
     private WaveStatus status;
-    private Long releasedBy;
-    private Instant releasedAt;
+    private Long startedBy;
+    private Instant startedAt;
     private Long createdBy;
     private Instant createdAt;
     private Instant updatedAt;

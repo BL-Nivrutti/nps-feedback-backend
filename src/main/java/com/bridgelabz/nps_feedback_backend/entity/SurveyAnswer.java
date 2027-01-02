@@ -6,23 +6,25 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(
         name = "answer",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_answer_response_question",
-                columnNames = {"response_id", "form_question_id"}
-        )
+        indexes = {
+                @Index(name = "idx_answer_response_question", columnList = "response_id, form_question_id"),
+                @Index(name = "idx_answer_form_question", columnList = "form_question_id")
+        }
 )
 @Getter
 @Setter
@@ -44,16 +46,17 @@ public class SurveyAnswer {
     @JoinColumn(name = "form_question_id", nullable = false)
     private FormQuestion formQuestion;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "question_id", nullable = false)
-    private Question question;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "row_option_id")
+    private QuestionOption rowOption;
 
-    @Column(name = "answer_text", columnDefinition = "TEXT")
-    private String answerText;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "option_id")
+    private QuestionOption option;
 
-    @Column(name = "answer_number")
-    private Double answerNumber;
+    @Column(name = "numeric_value", precision = 6, scale = 2)
+    private BigDecimal numericValue;
 
-    @Column(name = "answer_json", columnDefinition = "JSON")
-    private String answerJson;
+    @Column(name = "text_value", columnDefinition = "TEXT")
+    private String textValue;
 }

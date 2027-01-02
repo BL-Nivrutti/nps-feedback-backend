@@ -24,7 +24,7 @@ import java.time.Instant;
         name = "wave_lab",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uk_wave_lab_wave_lab", columnNames = {"wave_id", "lab_id"}),
-                @UniqueConstraint(name = "uk_wave_lab_token", columnNames = {"token"})
+                @UniqueConstraint(name = "uk_wave_lab_token", columnNames = {"link_token"})
         }
 )
 @Getter
@@ -46,8 +46,8 @@ public class WaveLab {
     @Column(name = "lab_id", nullable = false)
     private Long labId;
 
-    @Column(name = "token", nullable = false, length = 64)
-    private String token;
+    @Column(name = "link_token", nullable = false, length = 64)
+    private String linkToken;
 
     @Builder.Default
     @Column(name = "is_active", nullable = false)

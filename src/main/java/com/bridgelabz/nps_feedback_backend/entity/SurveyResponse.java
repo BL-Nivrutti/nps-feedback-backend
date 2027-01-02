@@ -64,8 +64,8 @@ public class SurveyResponse {
     @JoinColumn(name = "wave_lab_id")
     private WaveLab waveLab;
 
-    @Column(name = "respondent_email", length = 255)
-    private String respondentEmail;
+    @Column(name = "email", length = 255)
+    private String email;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source_type", nullable = false, length = 20)

@@ -158,7 +158,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         Set<String> usedTokens = new HashSet<>();
         for (WaveLab existing : waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(waveId)) {
             existingByLabId.put(existing.getLabId(), existing);
-            usedTokens.add(existing.getToken());
+            usedTokens.add(existing.getLinkToken());
         }
 
         List<WaveLab> toCreate = new ArrayList<>();
@@ -173,7 +173,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
                 toCreate.add(WaveLab.builder()
                         .wave(wave)
                         .labId(labId)
-                        .token(token)
+                        .linkToken(token)
                         .active(true)
                         .build());
             }
@@ -184,8 +184,8 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
                 : waveLabRepository.saveAllAndFlush(toCreate);
 
         wave.setStatus(WaveStatus.ACTIVE);
-        wave.setReleasedBy(releaser);
-        wave.setReleasedAt(Instant.now());
+        wave.setStartedBy(releaser);
+        wave.setStartedAt(Instant.now());
         SurveyWaveResponse releasedWave = surveyWaveMapper.toResponse(surveyWaveRepository.saveAndFlush(wave));
 
         List<WaveLabResponse> labLinks = new ArrayList<>(existingToReturn.size() + savedNew.size());
@@ -218,7 +218,7 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
                 .waveLabId(waveLab.getWaveLabId())
                 .waveId(waveLab.getWave().getWaveId())
                 .labId(waveLab.getLabId())
-                .token(waveLab.getToken())
+                .linkToken(waveLab.getLinkToken())
                 .active(waveLab.isActive())
                 .disabledAt(waveLab.getDisabledAt())
                 .createdAt(waveLab.getCreatedAt())

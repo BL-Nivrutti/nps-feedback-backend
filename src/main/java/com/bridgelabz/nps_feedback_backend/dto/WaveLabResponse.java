@@ -15,7 +15,7 @@ public class WaveLabResponse {
     private Long waveLabId;
     private Long waveId;
     private Long labId;
-    private String token;
+    private String linkToken;
     private boolean active;
     private Instant disabledAt;
     private Instant createdAt;
