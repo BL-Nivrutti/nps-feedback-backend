@@ -2,9 +2,13 @@ package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
+import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
+import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignment;
+import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignmentId;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyWave;
+import com.bridgelabz.nps_feedback_backend.entity.WaveLab;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
 import com.bridgelabz.nps_feedback_backend.enums.Role;
 import com.bridgelabz.nps_feedback_backend.enums.WaveStatus;
@@ -14,10 +18,13 @@ import com.bridgelabz.nps_feedback_backend.exception.ForbiddenAccessException;
 import com.bridgelabz.nps_feedback_backend.exception.ResourceNotFoundException;
 import com.bridgelabz.nps_feedback_backend.mapper.SurveyWaveMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
+import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyWaveRepository;
+import com.bridgelabz.nps_feedback_backend.repository.WaveLabRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
 import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
+import com.bridgelabz.nps_feedback_backend.util.LinkTokenGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,7 +57,13 @@ class SurveyWaveServiceImplTest {
     @Mock
     private SurveyFormRepository surveyFormRepository;
     @Mock
+    private SurveyAssignmentRepository surveyAssignmentRepository;
+    @Mock
+    private WaveLabRepository waveLabRepository;
+    @Mock
     private AppUserRepository appUserRepository;
+    @Mock
+    private LinkTokenGenerator linkTokenGenerator;
     @Mock
     private CoeScopeGuard coeScopeGuard;
     @Mock
@@ -67,8 +80,11 @@ class SurveyWaveServiceImplTest {
         service = new SurveyWaveServiceImpl(
                 surveyWaveRepository,
                 surveyFormRepository,
+                surveyAssignmentRepository,
+                waveLabRepository,
                 appUserRepository,
                 new SurveyWaveMapper(),
+                linkTokenGenerator,
                 coeScopeGuard,
                 transactionManager);
         waveStatusLookup = new WaveFormWaveStatusLookup(surveyWaveRepository);
@@ -277,6 +293,178 @@ class SurveyWaveServiceImplTest {
         when(surveyWaveRepository.existsByFormFormIdAndStatusIn(any(), any())).thenReturn(true);
 
         assertThat(waveStatusLookup.hasReleasedWave(10L)).isTrue();
+    }
+
+    @Test
+    void releaseWave_generatesOneLabLinkPerAssignedLabAndActivatesWave() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).name("Survey Admin").role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+        SurveyAssignment a2 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1002L)).form(activeForm).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1, a2));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1002L)).thenReturn(Optional.empty());
+        when(linkTokenGenerator.generateToken()).thenReturn("TokenLabOne00000000001", "TokenLabTwo00000000002");
+        when(waveLabRepository.saveAndFlush(any(WaveLab.class))).thenAnswer(inv -> {
+            WaveLab wl = inv.getArgument(0);
+            wl.setWaveLabId(wl.getLabId() == 1001L ? 201L : 202L);
+            return wl;
+        });
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WaveReleaseResponse response = service.releaseWave(50L);
+
+        assertThat(response.getWave().getStatus()).isEqualTo(WaveStatus.ACTIVE);
+        assertThat(response.getWave().getReleasedBy()).isEqualTo(7L);
+        assertThat(response.getWave().getReleasedAt()).isNotNull();
+        assertThat(response.getGeneratedLabLinks()).isEqualTo(2);
+        assertThat(response.getExistingLabLinks()).isEqualTo(0);
+        assertThat(response.getLabLinks()).hasSize(2);
+        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("TokenLabOne00000000001");
+        assertThat(response.getLabLinks().get(1).getToken()).isEqualTo("TokenLabTwo00000000002");
+    }
+
+    @Test
+    void releaseWave_retriesOnTokenCollisionAndSucceeds() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
+        when(linkTokenGenerator.generateToken()).thenReturn("DuplicateToken00000001", "UniqueToken00000000002");
+        when(waveLabRepository.saveAndFlush(any(WaveLab.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'wave_lab.uk_wave_lab_token'"))
+                .thenAnswer(inv -> {
+                    WaveLab wl = inv.getArgument(0);
+                    wl.setWaveLabId(301L);
+                    return wl;
+                });
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WaveReleaseResponse response = service.releaseWave(50L);
+
+        assertThat(response.getGeneratedLabLinks()).isEqualTo(1);
+        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("UniqueToken00000000002");
+        verify(waveLabRepository, times(2)).saveAndFlush(any(WaveLab.class));
+    }
+
+    @Test
+    void releaseWave_throwsConflictAfterMaxTokenCollisionsWithoutActivatingWave() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
+        when(linkTokenGenerator.generateToken()).thenReturn("CollidingToken00000001");
+        when(waveLabRepository.saveAndFlush(any(WaveLab.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uk_wave_lab_token'"));
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("unique lab link token");
+
+        assertThat(scheduledWave.getStatus()).isEqualTo(WaveStatus.SCHEDULED);
+        verify(waveLabRepository, times(5)).saveAndFlush(any(WaveLab.class));
+    }
+
+    @Test
+    void releaseWave_reusesExistingWaveLabRowIdempotently() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+        WaveLab existing = WaveLab.builder()
+                .waveLabId(401L).wave(scheduledWave).labId(1001L)
+                .token("ExistingToken000000001").active(true).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
+        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(existing));
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WaveReleaseResponse response = service.releaseWave(50L);
+
+        assertThat(response.getGeneratedLabLinks()).isEqualTo(0);
+        assertThat(response.getExistingLabLinks()).isEqualTo(1);
+        assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("ExistingToken000000001");
+    }
+
+    @Test
+    void releaseWave_rejectsNonScheduledWave() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("SCHEDULED");
+    }
+
+    @Test
+    void releaseWave_rejectsWhenNoLabsAssigned() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.SCHEDULED).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("no labs are assigned");
+    }
+
+    @Test
+    void releaseWave_blocksNonSurveyAdmin() {
+        doThrow(new ForbiddenAccessException("Only Survey Admin can perform this action"))
+                .when(coeScopeGuard).assertSurveyAdmin();
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(ForbiddenAccessException.class);
     }
 
     private SurveyForm buildForm(Long formId, Long coeId, FormStatus status) {
