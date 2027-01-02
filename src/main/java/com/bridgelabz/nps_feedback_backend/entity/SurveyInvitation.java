@@ -26,8 +26,9 @@ import java.time.Instant;
 @Table(
         name = "survey_invitation",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_survey_invitation_wave_lab_learner", columnNames = {"wave_id", "lab_id", "learner_id"}),
-                @UniqueConstraint(name = "uk_survey_invitation_token", columnNames = {"token"})
+                @UniqueConstraint(name = "uk_survey_invitation_wave_learner", columnNames = {"wave_id", "learner_id"}),
+                @UniqueConstraint(name = "uk_survey_invitation_token", columnNames = {"token"}),
+                @UniqueConstraint(name = "uk_survey_invitation_token_hash", columnNames = {"token_hash"})
         }
 )
 @Getter
@@ -49,8 +50,8 @@ public class SurveyInvitation {
     @Column(name = "lab_id", nullable = false)
     private Long labId;
 
-    @Column(name = "learner_id", nullable = false)
-    private Long learnerId;
+    @Column(name = "learner_id", nullable = false, length = 64)
+    private String learnerId;
 
     @Column(name = "learner_name", length = 200)
     private String learnerName;
@@ -60,6 +61,9 @@ public class SurveyInvitation {
 
     @Column(name = "token", nullable = false, length = 64)
     private String token;
+
+    @Column(name = "token_hash", nullable = false, length = 64)
+    private String tokenHash;
 
     @Builder.Default
     @Column(name = "is_active", nullable = false)

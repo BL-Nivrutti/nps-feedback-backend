@@ -14,9 +14,13 @@ public interface SurveyInvitationRepository extends JpaRepository<SurveyInvitati
 
     List<SurveyInvitation> findByWaveWaveIdOrderByInvitationIdAsc(Long waveId);
 
-    Optional<SurveyInvitation> findByWaveWaveIdAndLabIdAndLearnerId(Long waveId, Long labId, Long learnerId);
+    Optional<SurveyInvitation> findByWaveWaveIdAndLearnerId(Long waveId, String learnerId);
 
     Optional<SurveyInvitation> findByToken(String token);
 
+    Optional<SurveyInvitation> findByTokenHash(String tokenHash);
+
     boolean existsByToken(String token);
+
+    boolean existsByTokenHash(String tokenHash);
 }

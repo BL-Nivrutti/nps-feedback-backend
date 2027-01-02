@@ -2,6 +2,7 @@ package com.bridgelabz.nps_feedback_backend.controller;
 
 import com.bridgelabz.nps_feedback_backend.dto.CommonDto;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
+import com.bridgelabz.nps_feedback_backend.dto.InvitationGenerationResponse;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.service.SurveyWaveService;
@@ -38,11 +39,19 @@ public class SurveyWaveController {
     }
 
     @PostMapping("/waves/{waveId}/release")
-    @Operation(summary = "Release a SCHEDULED wave and generate lab links",
-            description = "Transitions a SCHEDULED wave to ACTIVE and generates one 128-bit base62 wave_lab token per assigned lab (Survey Admin only).")
+    @Operation(summary = "Release a SCHEDULED wave and generate lab & personal links",
+            description = "Transitions a SCHEDULED wave to ACTIVE and atomically generates wave_lab tokens per assigned lab plus survey_invitation tokens per learner (Survey Admin only).")
     public ResponseEntity<CommonDto<WaveReleaseResponse>> releaseWave(@PathVariable Long waveId) {
         WaveReleaseResponse released = surveyWaveService.releaseWave(waveId);
         return ResponseEntity.ok(CommonDto.success("Survey wave released successfully", released));
+    }
+
+    @PostMapping("/waves/{waveId}/invitations/generate")
+    @Operation(summary = "Generate missing personal invitations for late-joining learners",
+            description = "Idempotently syncs learners from Master Data API for all labs in an ACTIVE or ON_HOLD wave, creating survey_invitation rows only for learners who do not already have one without modifying existing tokens (Survey Admin only).")
+    public ResponseEntity<CommonDto<InvitationGenerationResponse>> generateInvitations(@PathVariable Long waveId) {
+        InvitationGenerationResponse result = surveyWaveService.generateInvitations(waveId);
+        return ResponseEntity.ok(CommonDto.success("Personal invitations synced successfully", result));
     }
 
     @GetMapping("/forms/{formId}/waves")

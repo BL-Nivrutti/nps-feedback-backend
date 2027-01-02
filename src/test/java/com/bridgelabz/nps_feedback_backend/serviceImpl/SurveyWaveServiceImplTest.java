@@ -1,12 +1,16 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
+import com.bridgelabz.nps_feedback_backend.dto.InvitationGenerationResponse;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LearnerDto;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignment;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignmentId;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
+import com.bridgelabz.nps_feedback_backend.entity.SurveyInvitation;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyWave;
 import com.bridgelabz.nps_feedback_backend.entity.WaveLab;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
@@ -20,6 +24,7 @@ import com.bridgelabz.nps_feedback_backend.mapper.SurveyWaveMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
+import com.bridgelabz.nps_feedback_backend.repository.SurveyInvitationRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyWaveRepository;
 import com.bridgelabz.nps_feedback_backend.repository.WaveLabRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
@@ -61,6 +66,10 @@ class SurveyWaveServiceImplTest {
     @Mock
     private WaveLabRepository waveLabRepository;
     @Mock
+    private SurveyInvitationRepository surveyInvitationRepository;
+    @Mock
+    private MasterDataClient masterDataClient;
+    @Mock
     private AppUserRepository appUserRepository;
     @Mock
     private LinkTokenGenerator linkTokenGenerator;
@@ -77,11 +86,20 @@ class SurveyWaveServiceImplTest {
         lenient().when(transactionManager.getTransaction(any(TransactionDefinition.class)))
                 .thenAnswer(inv -> new SimpleTransactionStatus());
 
+        lenient().when(linkTokenGenerator.hashToken(any()))
+                .thenAnswer(inv -> "hash-" + inv.getArgument(0, String.class));
+        lenient().when(surveyInvitationRepository.findByWaveWaveIdOrderByInvitationIdAsc(any()))
+                .thenReturn(List.of());
+        lenient().when(masterDataClient.getLearnersByLab(any()))
+                .thenReturn(List.of());
+
         service = new SurveyWaveServiceImpl(
                 surveyWaveRepository,
                 surveyFormRepository,
                 surveyAssignmentRepository,
                 waveLabRepository,
+                surveyInvitationRepository,
+                masterDataClient,
                 appUserRepository,
                 new SurveyWaveMapper(),
                 linkTokenGenerator,
@@ -396,7 +414,7 @@ class SurveyWaveServiceImplTest {
 
         assertThatThrownBy(() -> service.releaseWave(50L))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("unique lab link tokens");
+                .hasMessageContaining("unique link tokens");
 
         assertThat(scheduledWave.getStatus()).isEqualTo(WaveStatus.SCHEDULED);
         verify(waveLabRepository, times(5)).saveAllAndFlush(any());
@@ -527,6 +545,153 @@ class SurveyWaveServiceImplTest {
 
         assertThatThrownBy(() -> service.releaseWave(50L))
                 .isInstanceOf(ForbiddenAccessException.class);
+    }
+
+    @Test
+    void generateInvitations_addsOnlyLateJoinersWithoutChangingExistingTokens() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        SurveyInvitation existing = SurveyInvitation.builder()
+                .invitationId(100L).wave(activeWave).labId(1001L).learnerId("MOCK-001")
+                .learnerName("Existing Learner").learnerEmail("existing@example.edu")
+                .token("KeepThisToken000000001").tokenHash("hash-KeepThisToken000000001").build();
+
+        LearnerDto l1 = new LearnerDto("MOCK-001", "Existing Learner", "existing@example.edu", 1001L);
+        LearnerDto l2 = new LearnerDto("MOCK-002", "New Learner", "new@example.edu", 1001L);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1));
+        when(surveyInvitationRepository.findByWaveWaveIdOrderByInvitationIdAsc(50L)).thenReturn(List.of(existing));
+        when(masterDataClient.getLearnersByLab(1001L)).thenReturn(List.of(l1, l2));
+        when(linkTokenGenerator.generateToken()).thenReturn("NewLearnerToken0000001");
+        when(surveyInvitationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        InvitationGenerationResponse result = service.generateInvitations(50L);
+
+        assertThat(result.getGeneratedInvitations()).isEqualTo(1);
+        assertThat(result.getExistingInvitations()).isEqualTo(1);
+        assertThat(result.getSkippedDuplicates()).isEqualTo(0);
+        assertThat(result.getTotalInvitations()).isEqualTo(2);
+        assertThat(existing.getToken()).isEqualTo("KeepThisToken000000001");
+        verify(surveyInvitationRepository, times(1)).saveAllAndFlush(any());
+    }
+
+    @Test
+    void generateInvitations_deduplicatesSameLearnerAcrossMultipleLabsInSameWave() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        WaveLab wl2 = WaveLab.builder().waveLabId(2L).wave(activeWave).labId(1002L).linkToken("LabTok2").active(true).build();
+
+        LearnerDto sharedLearner = new LearnerDto("MOCK-009", "Shared", "shared@example.edu", 1001L);
+        LearnerDto uniqueLearner = new LearnerDto("MOCK-010", "Unique", "unique@example.edu", 1002L);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1, wl2));
+        when(masterDataClient.getLearnersByLab(1001L)).thenReturn(List.of(sharedLearner));
+        when(masterDataClient.getLearnersByLab(1002L)).thenReturn(List.of(sharedLearner, uniqueLearner));
+        when(linkTokenGenerator.generateToken())
+                .thenReturn("SharedToken00000000001", "UniqueToken00000000002");
+        when(surveyInvitationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        InvitationGenerationResponse result = service.generateInvitations(50L);
+
+        assertThat(result.getGeneratedInvitations()).isEqualTo(2);
+        assertThat(result.getSkippedDuplicates()).isEqualTo(1);
+        assertThat(result.getTotalInvitations()).isEqualTo(2);
+    }
+
+    @Test
+    void generateInvitations_countsExistingLearnerOnceAcrossMultipleLabsAndTracksInvalidLearners() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        WaveLab wl2 = WaveLab.builder().waveLabId(2L).wave(activeWave).labId(1002L).linkToken("LabTok2").active(true).build();
+        SurveyInvitation existing = SurveyInvitation.builder()
+                .invitationId(100L).wave(activeWave).labId(1001L).learnerId("MOCK-001")
+                .learnerName("Existing").learnerEmail("existing@example.edu")
+                .token("KeepToken0000000000001").tokenHash("hash-KeepToken0000000000001").build();
+
+        LearnerDto existingDto = new LearnerDto("MOCK-001", "Existing", "existing@example.edu", 1001L);
+        LearnerDto missingEmail = new LearnerDto("MOCK-002", "NoEmail", "   ", 1001L);
+        LearnerDto missingId = new LearnerDto(null, "NoId", "noid@example.edu", 1002L);
+        LearnerDto validNew = new LearnerDto("MOCK-003", "Valid", "valid@example.edu", 1002L);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1, wl2));
+        when(surveyInvitationRepository.findByWaveWaveIdOrderByInvitationIdAsc(50L)).thenReturn(List.of(existing));
+        when(masterDataClient.getLearnersByLab(1001L)).thenReturn(List.of(existingDto, missingEmail));
+        when(masterDataClient.getLearnersByLab(1002L)).thenReturn(List.of(existingDto, missingId, validNew));
+        when(linkTokenGenerator.generateToken()).thenReturn("ValidNewToken000000001");
+        when(surveyInvitationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        InvitationGenerationResponse result = service.generateInvitations(50L);
+
+        assertThat(result.getGeneratedInvitations()).isEqualTo(1);
+        assertThat(result.getExistingInvitations()).isEqualTo(1);
+        assertThat(result.getSkippedDuplicates()).isEqualTo(1);
+        assertThat(result.getSkippedInvalidLearners()).isEqualTo(2);
+        assertThat(result.getTotalInvitations()).isEqualTo(2);
+    }
+
+    @Test
+    void generateInvitations_retriesEntireSyncOnTokenHashCollision() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        LearnerDto l1 = new LearnerDto("MOCK-020", "Aarav", "aarav@example.edu", 1001L);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1));
+        when(masterDataClient.getLearnersByLab(1001L)).thenReturn(List.of(l1));
+        when(linkTokenGenerator.generateToken())
+                .thenReturn("CollideTok000000000001", "FreshToken000000000002");
+        when(surveyInvitationRepository.saveAllAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uk_survey_invitation_token_hash'"))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        InvitationGenerationResponse result = service.generateInvitations(50L);
+
+        assertThat(result.getGeneratedInvitations()).isEqualTo(1);
+        verify(surveyInvitationRepository, times(2)).saveAllAndFlush(any());
+    }
+
+    @Test
+    void generateInvitations_rejectsScheduledWave() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.SCHEDULED).build();
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+
+        assertThatThrownBy(() -> service.generateInvitations(50L))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("ACTIVE or ON_HOLD");
+    }
+
+    @Test
+    void generateInvitations_throwsConflictOnConcurrentWaveLearnerDuplicate() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        SurveyWave activeWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).status(WaveStatus.ACTIVE).build();
+        WaveLab wl1 = WaveLab.builder().waveLabId(1L).wave(activeWave).labId(1001L).linkToken("LabTok1").active(true).build();
+        LearnerDto l1 = new LearnerDto("MOCK-030", "Meera", "meera@example.edu", 1001L);
+
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(activeWave));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(wl1));
+        when(masterDataClient.getLearnersByLab(1001L)).thenReturn(List.of(l1));
+        when(linkTokenGenerator.generateToken()).thenReturn("TokenMeera000000000001");
+        when(surveyInvitationRepository.saveAllAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uk_survey_invitation_wave_learner'"));
+
+        assertThatThrownBy(() -> service.generateInvitations(50L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("concurrent request");
     }
 
     private SurveyForm buildForm(Long formId, Long coeId, FormStatus status) {

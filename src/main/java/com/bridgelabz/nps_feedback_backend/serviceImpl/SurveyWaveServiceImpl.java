@@ -1,15 +1,20 @@
 package com.bridgelabz.nps_feedback_backend.serviceImpl;
 
+import com.bridgelabz.nps_feedback_backend.client.MasterDataClient;
 import com.bridgelabz.nps_feedback_backend.dto.CreateSurveyWaveRequest;
+import com.bridgelabz.nps_feedback_backend.dto.InvitationGenerationResponse;
+import com.bridgelabz.nps_feedback_backend.dto.MasterDataDto.LearnerDto;
 import com.bridgelabz.nps_feedback_backend.dto.SurveyWaveResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveLabResponse;
 import com.bridgelabz.nps_feedback_backend.dto.WaveReleaseResponse;
 import com.bridgelabz.nps_feedback_backend.entity.AppUser;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyAssignment;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyForm;
+import com.bridgelabz.nps_feedback_backend.entity.SurveyInvitation;
 import com.bridgelabz.nps_feedback_backend.entity.SurveyWave;
 import com.bridgelabz.nps_feedback_backend.entity.WaveLab;
 import com.bridgelabz.nps_feedback_backend.enums.FormStatus;
+import com.bridgelabz.nps_feedback_backend.enums.InvitationDeliveryStatus;
 import com.bridgelabz.nps_feedback_backend.enums.WaveStatus;
 import com.bridgelabz.nps_feedback_backend.exception.BadRequestException;
 import com.bridgelabz.nps_feedback_backend.exception.ConflictException;
@@ -18,11 +23,14 @@ import com.bridgelabz.nps_feedback_backend.mapper.SurveyWaveMapper;
 import com.bridgelabz.nps_feedback_backend.repository.AppUserRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyAssignmentRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyFormRepository;
+import com.bridgelabz.nps_feedback_backend.repository.SurveyInvitationRepository;
 import com.bridgelabz.nps_feedback_backend.repository.SurveyWaveRepository;
 import com.bridgelabz.nps_feedback_backend.repository.WaveLabRepository;
 import com.bridgelabz.nps_feedback_backend.security.CoeScopeGuard;
 import com.bridgelabz.nps_feedback_backend.service.SurveyWaveService;
 import com.bridgelabz.nps_feedback_backend.util.LinkTokenGenerator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -42,16 +50,22 @@ import java.util.Set;
 @Service
 public class SurveyWaveServiceImpl implements SurveyWaveService {
 
+    private static final Logger log = LoggerFactory.getLogger(SurveyWaveServiceImpl.class);
     private static final int MAX_WAVE_NO_ATTEMPTS = 3;
     private static final int MAX_TOKEN_ATTEMPTS = 5;
     private static final String WAVE_NO_UNIQUE_CONSTRAINT = "uk_survey_wave_form_no";
     private static final String WAVE_LAB_TOKEN_CONSTRAINT = "uk_wave_lab_token";
     private static final String WAVE_LAB_PAIR_CONSTRAINT = "uk_wave_lab_wave_lab";
+    private static final String INVITATION_TOKEN_CONSTRAINT = "uk_survey_invitation_token";
+    private static final String INVITATION_TOKEN_HASH_CONSTRAINT = "uk_survey_invitation_token_hash";
+    private static final String INVITATION_WAVE_LEARNER_CONSTRAINT = "uk_survey_invitation_wave_learner";
 
     private final SurveyWaveRepository surveyWaveRepository;
     private final SurveyFormRepository surveyFormRepository;
     private final SurveyAssignmentRepository surveyAssignmentRepository;
     private final WaveLabRepository waveLabRepository;
+    private final SurveyInvitationRepository surveyInvitationRepository;
+    private final MasterDataClient masterDataClient;
     private final AppUserRepository appUserRepository;
     private final SurveyWaveMapper surveyWaveMapper;
     private final LinkTokenGenerator linkTokenGenerator;
@@ -63,6 +77,8 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
             SurveyFormRepository surveyFormRepository,
             SurveyAssignmentRepository surveyAssignmentRepository,
             WaveLabRepository waveLabRepository,
+            SurveyInvitationRepository surveyInvitationRepository,
+            MasterDataClient masterDataClient,
             AppUserRepository appUserRepository,
             SurveyWaveMapper surveyWaveMapper,
             LinkTokenGenerator linkTokenGenerator,
@@ -72,6 +88,8 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         this.surveyFormRepository = surveyFormRepository;
         this.surveyAssignmentRepository = surveyAssignmentRepository;
         this.waveLabRepository = waveLabRepository;
+        this.surveyInvitationRepository = surveyInvitationRepository;
+        this.masterDataClient = masterDataClient;
         this.appUserRepository = appUserRepository;
         this.surveyWaveMapper = surveyWaveMapper;
         this.linkTokenGenerator = linkTokenGenerator;
@@ -117,22 +135,164 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
             try {
                 return requiresNewTx.execute(status -> releaseWaveOnce(waveId, currentUserId));
             } catch (DataIntegrityViolationException ex) {
-                if (hasConstraintViolation(ex, WAVE_LAB_PAIR_CONSTRAINT)) {
+                if (hasConstraintViolation(ex, WAVE_LAB_PAIR_CONSTRAINT)
+                        || hasConstraintViolation(ex, INVITATION_WAVE_LEARNER_CONSTRAINT)) {
                     throw new ConflictException(
                             "Wave release is already in progress or completed due to concurrent requests.");
                 }
-                if (!hasConstraintViolation(ex, WAVE_LAB_TOKEN_CONSTRAINT)) {
+                if (!hasTokenCollision(ex)) {
                     throw ex;
                 }
                 if (attempt == MAX_TOKEN_ATTEMPTS) {
                     throw new ConflictException(
-                            "Could not generate unique lab link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                            "Could not generate unique link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
                 }
             }
         }
 
         throw new ConflictException(
-                "Could not generate unique lab link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                "Could not generate unique link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+    }
+
+    @Override
+    public InvitationGenerationResponse generateInvitations(Long waveId) {
+        coeScopeGuard.assertSurveyAdmin();
+
+        for (int attempt = 1; attempt <= MAX_TOKEN_ATTEMPTS; attempt++) {
+            try {
+                return requiresNewTx.execute(status -> generateInvitationsOnce(waveId));
+            } catch (DataIntegrityViolationException ex) {
+                if (hasConstraintViolation(ex, INVITATION_WAVE_LEARNER_CONSTRAINT)) {
+                    throw new ConflictException(
+                            "Invitation generation conflicted with a concurrent request. Please retry.");
+                }
+                if (!hasTokenCollision(ex)) {
+                    throw ex;
+                }
+                if (attempt == MAX_TOKEN_ATTEMPTS) {
+                    throw new ConflictException(
+                            "Could not generate unique invitation tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                }
+            }
+        }
+
+        throw new ConflictException(
+                "Could not generate unique invitation tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+    }
+
+    private boolean hasTokenCollision(DataIntegrityViolationException ex) {
+        return hasConstraintViolation(ex, WAVE_LAB_TOKEN_CONSTRAINT)
+                || hasConstraintViolation(ex, INVITATION_TOKEN_CONSTRAINT)
+                || hasConstraintViolation(ex, INVITATION_TOKEN_HASH_CONSTRAINT);
+    }
+
+    private InvitationGenerationResponse generateInvitationsOnce(Long waveId) {
+        SurveyWave wave = findWaveOrThrow(waveId);
+        if (wave.getStatus() != WaveStatus.ACTIVE && wave.getStatus() != WaveStatus.ON_HOLD) {
+            throw new BadRequestException("Personal invitations can only be generated for ACTIVE or ON_HOLD waves");
+        }
+
+        List<Long> labIds = waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(waveId).stream()
+                .map(WaveLab::getLabId)
+                .toList();
+        if (labIds.isEmpty()) {
+            throw new BadRequestException("No labs are attached to this wave");
+        }
+
+        return generateInvitationsForLabs(wave, labIds);
+    }
+
+    private InvitationGenerationResponse generateInvitationsForLabs(SurveyWave wave, List<Long> labIds) {
+        Long waveId = wave.getWaveId();
+        List<SurveyInvitation> existingInvitations =
+                surveyInvitationRepository.findByWaveWaveIdOrderByInvitationIdAsc(waveId);
+
+        Set<String> seenLearnerIds = new HashSet<>();
+        Set<String> existingLearnerIds = new HashSet<>();
+        Set<String> countedExistingLearnerIds = new HashSet<>();
+        Set<String> usedTokens = new HashSet<>();
+        Set<String> usedTokenHashes = new HashSet<>();
+        for (SurveyInvitation existing : existingInvitations) {
+            existingLearnerIds.add(existing.getLearnerId());
+            seenLearnerIds.add(existing.getLearnerId());
+            if (existing.getToken() != null) {
+                usedTokens.add(existing.getToken());
+            }
+            if (existing.getTokenHash() != null) {
+                usedTokenHashes.add(existing.getTokenHash());
+            }
+        }
+
+        List<SurveyInvitation> toCreate = new ArrayList<>();
+        int existingMatched = 0;
+        int skippedDuplicates = 0;
+        int skippedInvalidLearners = 0;
+
+        for (Long labId : labIds) {
+            List<LearnerDto> learners = masterDataClient.getLearnersByLab(labId);
+            if (learners == null || learners.isEmpty()) {
+                continue;
+            }
+            for (LearnerDto learner : learners) {
+                if (learner == null || isBlank(learner.learnerId()) || isBlank(learner.email())) {
+                    skippedInvalidLearners++;
+                    continue;
+                }
+                String learnerId = learner.learnerId().trim();
+                if (existingLearnerIds.contains(learnerId)) {
+                    if (countedExistingLearnerIds.add(learnerId)) {
+                        existingMatched++;
+                    } else {
+                        skippedDuplicates++;
+                    }
+                    continue;
+                }
+                if (!seenLearnerIds.add(learnerId)) {
+                    skippedDuplicates++;
+                    continue;
+                }
+
+                String token = nextUniqueBatchToken(usedTokens);
+                String tokenHash = linkTokenGenerator.hashToken(token);
+                while (!usedTokenHashes.add(tokenHash)) {
+                    token = nextUniqueBatchToken(usedTokens);
+                    tokenHash = linkTokenGenerator.hashToken(token);
+                }
+
+                toCreate.add(SurveyInvitation.builder()
+                        .wave(wave)
+                        .labId(labId)
+                        .learnerId(learnerId)
+                        .learnerName(isBlank(learner.name()) ? null : learner.name().trim())
+                        .learnerEmail(learner.email().trim())
+                        .token(token)
+                        .tokenHash(tokenHash)
+                        .active(true)
+                        .deliveryStatus(InvitationDeliveryStatus.NOT_SENT)
+                        .build());
+            }
+        }
+
+        if (skippedInvalidLearners > 0) {
+            log.warn("Wave {}: skipped {} learner(s) due to missing learnerId or email", waveId, skippedInvalidLearners);
+        }
+
+        if (!toCreate.isEmpty()) {
+            surveyInvitationRepository.saveAllAndFlush(toCreate);
+        }
+
+        return InvitationGenerationResponse.builder()
+                .waveId(waveId)
+                .generatedInvitations(toCreate.size())
+                .existingInvitations(existingMatched)
+                .skippedDuplicates(skippedDuplicates)
+                .skippedInvalidLearners(skippedInvalidLearners)
+                .totalInvitations(existingInvitations.size() + toCreate.size())
+                .build();
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private WaveReleaseResponse releaseWaveOnce(Long waveId, Long currentUserId) {
@@ -188,6 +348,11 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         wave.setStartedAt(Instant.now());
         SurveyWaveResponse releasedWave = surveyWaveMapper.toResponse(surveyWaveRepository.saveAndFlush(wave));
 
+        List<Long> assignedLabIds = assignments.stream()
+                .map(a -> a.getId().getLabId())
+                .toList();
+        InvitationGenerationResponse invitationResult = generateInvitationsForLabs(wave, assignedLabIds);
+
         List<WaveLabResponse> labLinks = new ArrayList<>(existingToReturn.size() + savedNew.size());
         for (WaveLab wl : existingToReturn) {
             labLinks.add(toWaveLabResponse(wl));
@@ -201,6 +366,10 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
                 .wave(releasedWave)
                 .generatedLabLinks(savedNew.size())
                 .existingLabLinks(existingToReturn.size())
+                .generatedInvitations(invitationResult.getGeneratedInvitations())
+                .existingInvitations(invitationResult.getExistingInvitations())
+                .skippedDuplicates(invitationResult.getSkippedDuplicates())
+                .skippedInvalidLearners(invitationResult.getSkippedInvalidLearners())
                 .labLinks(labLinks)
                 .build();
     }
