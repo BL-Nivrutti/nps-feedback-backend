@@ -10,6 +10,7 @@ import com.bridgelabz.nps_feedback_backend.dto.MessageResponse;
 import com.bridgelabz.nps_feedback_backend.dto.ResetPasswordRequest;
 import com.bridgelabz.nps_feedback_backend.dto.UserSummaryResponse;
 import com.bridgelabz.nps_feedback_backend.security.CustomUserDetails;
+import com.bridgelabz.nps_feedback_backend.security.JwtAuthenticationFilter;
 import com.bridgelabz.nps_feedback_backend.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -62,10 +63,12 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "Logout admin", description = "Revokes the refresh token in the database and clears the HttpOnly cookie.")
+    @Operation(summary = "Logout admin", description = "Revokes access and refresh tokens for this login and clears the HttpOnly cookie.")
     public ResponseEntity<MessageResponse> logout(
+            HttpServletRequest request, @AuthenticationPrincipal CustomUserDetails principal,
             @CookieValue(name = AuthConstants.REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken) {
-        authService.logout(refreshToken);
+        authService.logout(refreshToken, (Long) request.getAttribute(JwtAuthenticationFilter.LOGIN_ID),
+                principal == null ? null : principal.getUserId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", 0L).toString())
                 .body(new MessageResponse("Logged out successfully"));

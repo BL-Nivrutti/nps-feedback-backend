@@ -22,6 +22,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import tools.jackson.databind.json.JsonMapper;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -159,6 +161,16 @@ class AdminUserServiceImplTest {
     }
 
     @Test
+    void updateRejectsPasswordEvenWhenUnknownFieldsAreIgnored() {
+        var mapper = JsonMapper.builder().build();
+        assertThatThrownBy(() -> mapper.readValue("""
+                {"name":"Admin","password":"test-only-value"}
+                """, UpdateAdminUserRequest.class))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Use Forgot Password");
+    }
+
+    @Test
     void updateUserRevokesTokensWhenDeactivated() {
         AppUser existing = AppUser.builder()
                 .userId(5L)
@@ -187,6 +199,7 @@ class AdminUserServiceImplTest {
 
         AdminUserResponse response = adminUserService.updateUser(5L, request, 1L);
 
+        assertThat(existing.getPasswordHash()).isEqualTo("old-hash");
         assertThat(response.getName()).isEqualTo("New Name");
         assertThat(response.getCoeId()).isEqualTo(105L);
         assertThat(response.getIsActive()).isFalse();
@@ -227,5 +240,26 @@ class AdminUserServiceImplTest {
                 .hasMessageContaining("Invalid coeId");
 
         verify(appUserRepository, never()).save(any());
+    }
+
+    @Test
+    void onlyAccessChangesRevokeSessions() {
+        var user = AppUser.builder().userId(5L).role(Role.COE_ADMIN).coeId(104L).isActive(true).build();
+        when(appUserRepository.findById(5L)).thenReturn(Optional.of(user));
+        when(appUserRepository.save(user)).thenReturn(user);
+        when(masterDataClient.getCoes()).thenReturn(List.of(
+                new CoeDto(104L,"A","A","Head","a@test.org"),
+                new CoeDto(105L,"B","B","Head","b@test.org")));
+        var request = UpdateAdminUserRequest.builder().name("Updated").email("test@test.org")
+                .role(Role.COE_ADMIN).coeId(104L).build();
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(5L);
+        request.setCoeId(105L);
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository).revokeAllActiveByUserId(5L);
+        request.setRole(Role.SURVEY_ADMIN);
+        request.setCoeId(null);
+        adminUserService.updateUser(5L, request, 1L);
+        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).revokeAllActiveByUserId(5L);
     }
 }

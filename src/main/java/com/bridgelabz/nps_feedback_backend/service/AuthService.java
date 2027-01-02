@@ -15,7 +15,7 @@ public interface AuthService {
 
     LoginResult refresh(String rawRefreshToken);
 
-    void logout(String rawRefreshToken);
+    void logout(String rawRefreshToken, Long tokenId, Long userId);
 
     UserSummaryResponse getCurrentUser(Long userId);
 

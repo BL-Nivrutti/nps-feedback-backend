@@ -19,7 +19,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -84,6 +83,8 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BadRequestException("You cannot deactivate your own account");
         }
 
+        boolean scopeChanged = user.getRole() != request.getRole()
+                || !java.util.Objects.equals(user.getCoeId(), request.getCoeId());
         user.setName(request.getName().trim());
         user.setEmail(normalizedEmail);
         user.setRole(request.getRole());
@@ -92,12 +93,9 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (request.getIsActive() != null) {
             user.setIsActive(request.getIsActive());
         }
-        if (StringUtils.hasText(request.getPassword())) {
-            user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-        }
 
         AppUser saved = appUserRepository.save(user);
-        if (Boolean.FALSE.equals(saved.getIsActive())) {
+        if (scopeChanged || Boolean.FALSE.equals(saved.getIsActive())) {
             refreshTokenRepository.revokeAllActiveByUserId(saved.getUserId());
         }
 

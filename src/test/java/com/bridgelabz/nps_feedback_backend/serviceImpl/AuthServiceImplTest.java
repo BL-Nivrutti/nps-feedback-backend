@@ -38,7 +38,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -97,8 +96,13 @@ class AuthServiceImplTest {
                 .isActive(true)
                 .build();
 
-        when(appUserRepository.findByEmailIgnoreCase("anita@pccoe.edu")).thenReturn(Optional.of(user));
+        when(appUserRepository.findForLogin("anita@pccoe.edu")).thenReturn(Optional.of(user));
 
+        when(refreshTokenRepository.save(any())).thenAnswer(inv -> {
+            RefreshToken token = inv.getArgument(0);
+            token.setTokenId(42L);
+            return token;
+        });
         AuthService.LoginResult result = authService.login(new LoginRequest("  Anita@pccoe.edu ", "Secret#123"), "127.0.0.1");
 
         assertThat(result.response().getTokenType()).isEqualTo("Bearer");
@@ -112,13 +116,14 @@ class AuthServiceImplTest {
         RefreshToken savedToken = tokenCaptor.getValue();
         assertThat(savedToken.getTokenHash()).isEqualTo(TokenHashUtil.sha256Hex(result.refreshToken()));
         assertThat(savedToken.getTokenHash()).isNotEqualTo(result.refreshToken());
+        assertThat(jwtService.parseClaims(result.response().getAccessToken()).get("tokenId", Long.class)).isEqualTo(42L);
         assertThat(savedToken.getRevoked()).isFalse();
         verify(loginAuditService).recordSuccess("anita@pccoe.edu", "127.0.0.1");
     }
 
     @Test
     void loginFailsWithGenericErrorWhenEmailUnknown() {
-        when(appUserRepository.findByEmailIgnoreCase("missing@nps.edu")).thenReturn(Optional.empty());
+        when(appUserRepository.findForLogin("missing@nps.edu")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("missing@nps.edu", "Secret#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
@@ -138,7 +143,7 @@ class AuthServiceImplTest {
                 .isActive(true)
                 .build();
 
-        when(appUserRepository.findByEmailIgnoreCase("superadmin@nps.edu")).thenReturn(Optional.of(user));
+        when(appUserRepository.findForLogin("superadmin@nps.edu")).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("superadmin@nps.edu", "Wrong#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
@@ -158,7 +163,7 @@ class AuthServiceImplTest {
                 .isActive(false)
                 .build();
 
-        when(appUserRepository.findByEmailIgnoreCase("inactive@nps.edu")).thenReturn(Optional.of(user));
+        when(appUserRepository.findForLogin("inactive@nps.edu")).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("inactive@nps.edu", "Correct#123"), "127.0.0.1"))
                 .isInstanceOf(InvalidCredentialsException.class)
@@ -176,7 +181,7 @@ class AuthServiceImplTest {
                 .isInstanceOf(TooManyRequestsException.class)
                 .hasMessage(AuthConstants.TOO_MANY_LOGIN_ATTEMPTS_MSG);
 
-        verify(appUserRepository, never()).findByEmailIgnoreCase(any());
+        verify(appUserRepository, never()).findForLogin(any());
         verify(refreshTokenRepository, never()).save(any());
         verify(loginAuditService).recordFailure("locked@nps.edu", "10.0.0.5", AuthConstants.FAILURE_REASON_RATE_LIMITED);
     }
@@ -204,10 +209,17 @@ class AuthServiceImplTest {
 
         AuthService.LoginResult result = authService.refresh(rawOld);
 
-        assertThat(existing.getRevoked()).isTrue();
+        assertThat(existing.getRevoked()).isFalse();
+        assertThat(existing.getTokenHash()).isEqualTo(TokenHashUtil.sha256Hex(result.refreshToken()));
+        assertThat(jwtService.parseClaims(result.response().getAccessToken()).get("tokenId", Long.class)).isEqualTo(10L);
         assertThat(result.refreshToken()).isNotEqualTo(rawOld);
         assertThat(jwtService.isTokenValid(result.response().getAccessToken())).isTrue();
-        verify(refreshTokenRepository, times(2)).save(any(RefreshToken.class));
+        var order = org.mockito.Mockito.inOrder(refreshTokenRepository);
+        order.verify(refreshTokenRepository).saveAndFlush(existing);
+        var captor = ArgumentCaptor.forClass(RefreshToken.class);
+        order.verify(refreshTokenRepository).save(captor.capture());
+        assertThat(captor.getValue().getTokenHash()).isEqualTo(TokenHashUtil.sha256Hex(rawOld));
+        assertThat(captor.getValue().getRevoked()).isTrue();
     }
 
     @Test
@@ -247,7 +259,7 @@ class AuthServiceImplTest {
         when(refreshTokenRepository.findByTokenHash(TokenHashUtil.sha256Hex(raw)))
                 .thenReturn(Optional.of(active));
 
-        authService.logout(raw);
+        authService.logout(raw, null, null);
 
         assertThat(active.getRevoked()).isTrue();
         verify(refreshTokenRepository).save(active);
@@ -360,5 +372,36 @@ class AuthServiceImplTest {
                 .hasMessageContaining("already been used");
 
         verify(appUserRepository, never()).save(any());
+    }
+
+    @Test
+    void twoLoginsRotateAndLogoutIndependently() {
+        var user = AppUser.builder().userId(8L).email("user@test.org").isActive(true)
+                .passwordHash(passwordEncoder.encode("TestOnly123")).role(Role.SURVEY_ADMIN).build();
+        when(appUserRepository.findForLogin(user.getEmail())).thenReturn(Optional.of(user));
+        var rows = new java.util.ArrayList<RefreshToken>();
+        when(refreshTokenRepository.save(any())).thenAnswer(inv -> {
+            RefreshToken row = inv.getArgument(0);
+            row.setTokenId(rows.size() + 1L);
+            rows.add(row);
+            return row;
+        });
+        when(refreshTokenRepository.findByTokenHash(any())).thenAnswer(inv -> rows.stream()
+                .filter(r -> r.getTokenHash().equals(inv.getArgument(0))).findFirst());
+        var credentials = new LoginRequest(user.getEmail(), "TestOnly123");
+        var first = authService.login(credentials, "127.0.0.1");
+        var second = authService.login(credentials, "127.0.0.2");
+        var rotated = authService.refresh(first.refreshToken());
+        assertThat(rows).hasSize(3);
+        assertThat(rows.get(2).getRevoked()).isTrue();
+        var claims = jwtService.parseClaims(first.response().getAccessToken());
+        Long id = claims.get("tokenId", Long.class);
+        assertThat(id).isEqualTo(1L);
+        assertThat(jwtService.parseClaims(rotated.response().getAccessToken()).get("tokenId", Long.class)).isEqualTo(id);
+        assertThat(jwtService.parseClaims(second.response().getAccessToken()).get("tokenId", Long.class)).isEqualTo(2L);
+        authService.logout(rotated.refreshToken(), id, user.getUserId());
+        verify(refreshTokenRepository).revokeLogin(1L, 8L);
+        verify(refreshTokenRepository, never()).revokeLogin(2L, 8L);
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(8L);
     }
 }

@@ -1,6 +1,8 @@
 package com.bridgelabz.nps_feedback_backend.dto;
 
 import com.bridgelabz.nps_feedback_backend.enums.Role;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -34,6 +36,9 @@ public class UpdateAdminUserRequest {
 
     private Boolean isActive;
 
-    @Size(min = 8, max = 100, message = "Password must be between 8 and 100 characters")
-    private String password;
+    @Schema(hidden = true)
+    @JsonSetter("password")
+    private void rejectPassword(Object ignored) {
+        throw new IllegalArgumentException("Use Forgot Password to reset a password.");
+    }
 }

@@ -49,7 +49,7 @@ public class AdminUserController {
     }
 
     @PutMapping("/{userId}")
-    @Operation(summary = "Update admin user", description = "Updates name, email, role, coeId, active status, and optional password.")
+    @Operation(summary = "Update admin user", description = "Updates name, email, role, coeId and active status. Password changes are rejected.")
     public ResponseEntity<CommonDto<AdminUserResponse>> updateUser(
             @PathVariable Long userId,
             @Valid @RequestBody UpdateAdminUserRequest request,

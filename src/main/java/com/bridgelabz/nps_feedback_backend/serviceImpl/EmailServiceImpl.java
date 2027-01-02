@@ -24,8 +24,7 @@ public class EmailServiceImpl implements EmailService {
     public void sendPasswordResetEmail(String toEmail, String name, String resetLink) {
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (!mailProperties.isEnabled() || mailSender == null) {
-            // In local development without SMTP, log the reset link so developers/testers can verify the flow
-            log.info("[DEV MAIL DISABLED] Password reset link for {} ({}): {}", name, toEmail, resetLink);
+            log.warn("Password reset email unavailable. Check mail configuration.");
             return;
         }
 

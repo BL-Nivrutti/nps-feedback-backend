@@ -32,9 +32,10 @@ public class MasterDataController {
     private final CoeScopeGuard coeScopeGuard;
 
     @GetMapping("/coes")
-    @Operation(summary = "List CoEs", description = "Returns all CoEs for SURVEY_ADMIN, or only own CoE for COE_ADMIN. SUPER_ADMIN is denied.")
+    @Operation(summary = "List CoEs", description = "Returns all CoEs for SUPER_ADMIN and SURVEY_ADMIN, or only own CoE for COE_ADMIN.")
     public ResponseEntity<CommonDto<List<CoeDto>>> getCoes() {
-        Long effectiveCoeId = coeScopeGuard.resolveEffectiveCoeId(null);
+        // Super Admin needs the CoE list to assign administrator accounts.
+        Long effectiveCoeId = coeScopeGuard.isSuperAdmin() ? null : coeScopeGuard.resolveEffectiveCoeId(null);
         List<CoeDto> coes = masterDataClient.getCoes().stream()
                 .filter(c -> effectiveCoeId == null || c.coeId().equals(effectiveCoeId))
                 .toList();
