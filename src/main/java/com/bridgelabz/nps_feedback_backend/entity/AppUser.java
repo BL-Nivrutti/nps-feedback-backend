@@ -39,10 +39,10 @@ public class AppUser {
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false, length = 20)
+    @Column(name = "role", nullable = false, length = 20, columnDefinition = "VARCHAR(20)")
     private Role role;
 
-    // External CoE ID from the existing master data API (NULL for SUPER_ADMIN)
+    // External CoE ID from the existing master data API (NULL for SUPER_ADMIN and SURVEY_ADMIN)
     @Column(name = "coe_id")
     private Long coeId;
 

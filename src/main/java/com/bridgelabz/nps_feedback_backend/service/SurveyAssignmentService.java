@@ -6,7 +6,7 @@ import com.bridgelabz.nps_feedback_backend.dto.SurveyAssignmentResponse;
 import java.util.List;
 
 /**
- * Super Admin lab assignment operations for survey forms (FORM-BE-07).
+ * Survey Admin lab assignment operations for survey forms (FORM-BE-07).
  */
 public interface SurveyAssignmentService {
 

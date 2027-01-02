@@ -34,7 +34,7 @@ public class QuestionBankController {
 	@GetMapping
 	@Operation(
 		summary = "List visible question banks",
-		description = "Super Admin sees all banks; CoE Admin sees shared banks (coeId=null) plus their own CoE banks."
+		description = "SURVEY_ADMIN sees all banks; COE_ADMIN sees shared banks (coeId=null) plus their own CoE banks. SUPER_ADMIN is denied."
 	)
 	public ResponseEntity<List<BankResponse>> getBanks(
 		@Parameter(description = "Optional CoE ID filter") @RequestParam(required = false) Long coeId,
@@ -54,7 +54,7 @@ public class QuestionBankController {
 	@PostMapping
 	@Operation(
 		summary = "Create a question bank",
-		description = "Shared banks (coeId=null) require SUPER_ADMIN or SURVEY_ADMIN; COE_ADMIN can create banks only for their own CoE."
+		description = "Shared banks (coeId=null) require SURVEY_ADMIN; COE_ADMIN can create banks only for their own CoE. SUPER_ADMIN is denied."
 	)
 	public ResponseEntity<BankResponse> createBank(@Valid @RequestBody BankCreateRequest request) {
 		BankResponse created = bankService.createBank(request);

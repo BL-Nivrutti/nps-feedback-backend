@@ -24,7 +24,7 @@ public class SurveyProcessingSpecController {
     private final SurveyProcessingSpecService processingSpecService;
 
     @GetMapping("/{formId}/processing-spec")
-    @Operation(summary = "Get processing spec", description = "Returns the stored processing_spec_json for a survey form.")
+    @Operation(summary = "Get processing spec", description = "Returns the stored processing_spec_json for a survey form (SURVEY_ADMIN global; COE_ADMIN own CoE; SUPER_ADMIN denied).")
     public ResponseEntity<CommonDto<ProcessingSpecDto>> getProcessingSpec(@PathVariable Long formId) {
         return ResponseEntity.ok(CommonDto.success(
                 "Processing spec fetched successfully",
@@ -34,7 +34,7 @@ public class SurveyProcessingSpecController {
     @PutMapping("/{formId}/processing-spec")
     @Operation(
             summary = "Save processing spec",
-            description = "Validates processing_spec_json (fields, compute types, AI summarize flag) against mapped questions and stores it on the survey form.")
+            description = "Validates processing_spec_json (fields, compute types, AI summarize flag) against mapped questions and stores it on the survey form (Survey Admin only).")
     public ResponseEntity<CommonDto<ProcessingSpecDto>> saveProcessingSpec(
             @PathVariable Long formId,
             @Valid @RequestBody ProcessingSpecDto request) {

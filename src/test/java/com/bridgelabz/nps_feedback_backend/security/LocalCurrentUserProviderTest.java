@@ -22,15 +22,38 @@ class LocalCurrentUserProviderTest {
 	}
 
 	@Test
-	void defaultsToSuperAdminWhenNoRequestOrHeaders() {
+	void defaultsToSurveyAdminWhenNoRequestOrHeaders() {
 		CurrentUser withoutRequest = provider.getCurrentUser();
-		assertThat(withoutRequest.role()).isEqualTo(UserRole.SUPER_ADMIN);
+		assertThat(withoutRequest.role()).isEqualTo(UserRole.SURVEY_ADMIN);
 		assertThat(withoutRequest.userId()).isEqualTo(1L);
 		assertThat(withoutRequest.coeId()).isNull();
 
 		RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
 		CurrentUser defaultUser = provider.getCurrentUser();
-		assertThat(defaultUser.role()).isEqualTo(UserRole.SUPER_ADMIN);
+		assertThat(defaultUser.role()).isEqualTo(UserRole.SURVEY_ADMIN);
+	}
+
+	@Test
+	void honorsSurveyAdminAndSuperAdminHeadersAndClearsCoeId() {
+		MockHttpServletRequest surveyReq = new MockHttpServletRequest();
+		surveyReq.addHeader(QuestionBankConstants.HEADER_DEV_ROLE, "SURVEY_ADMIN");
+		surveyReq.addHeader(QuestionBankConstants.HEADER_DEV_COE_ID, "1001");
+		surveyReq.addHeader(QuestionBankConstants.HEADER_DEV_USER_ID, "7");
+		RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(surveyReq));
+
+		CurrentUser surveyUser = provider.getCurrentUser();
+		assertThat(surveyUser.role()).isEqualTo(UserRole.SURVEY_ADMIN);
+		assertThat(surveyUser.coeId()).isNull();
+		assertThat(surveyUser.userId()).isEqualTo(7L);
+
+		MockHttpServletRequest superReq = new MockHttpServletRequest();
+		superReq.addHeader(QuestionBankConstants.HEADER_DEV_ROLE, "SUPER_ADMIN");
+		superReq.addHeader(QuestionBankConstants.HEADER_DEV_COE_ID, "1001");
+		RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(superReq));
+
+		CurrentUser superUser = provider.getCurrentUser();
+		assertThat(superUser.role()).isEqualTo(UserRole.SUPER_ADMIN);
+		assertThat(superUser.coeId()).isNull();
 	}
 
 	@Test

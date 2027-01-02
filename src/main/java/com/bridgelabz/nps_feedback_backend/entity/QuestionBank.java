@@ -41,7 +41,7 @@ public class QuestionBank {
 	private String name;
 
 	/**
-	 * Nullable foreign key to {@code coe.coe_id}; {@code null} indicates a shared bank managed by Super Admin.
+	 * Nullable foreign key to {@code coe.coe_id}; {@code null} indicates a shared bank managed by Survey Admin.
 	 */
 	@Column(name = "coe_id")
 	private Long coeId;
