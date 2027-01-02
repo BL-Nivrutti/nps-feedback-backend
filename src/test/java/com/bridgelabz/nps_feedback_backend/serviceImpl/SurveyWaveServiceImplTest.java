@@ -296,7 +296,7 @@ class SurveyWaveServiceImplTest {
     }
 
     @Test
-    void releaseWave_generatesOneLabLinkPerAssignedLabAndActivatesWave() {
+    void releaseWave_generatesOneLabLinkPerAssignedLabAndActivatesWaveInSingleTx() {
         SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
         AppUser admin = AppUser.builder().userId(7L).name("Survey Admin").role(Role.SURVEY_ADMIN).build();
         CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
@@ -313,13 +313,14 @@ class SurveyWaveServiceImplTest {
         when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
         when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
         when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1, a2));
-        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
-        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1002L)).thenReturn(Optional.empty());
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of());
         when(linkTokenGenerator.generateToken()).thenReturn("TokenLabOne00000000001", "TokenLabTwo00000000002");
-        when(waveLabRepository.saveAndFlush(any(WaveLab.class))).thenAnswer(inv -> {
-            WaveLab wl = inv.getArgument(0);
-            wl.setWaveLabId(wl.getLabId() == 1001L ? 201L : 202L);
-            return wl;
+        when(waveLabRepository.saveAllAndFlush(any())).thenAnswer(inv -> {
+            List<WaveLab> list = inv.getArgument(0);
+            for (int i = 0; i < list.size(); i++) {
+                list.get(i).setWaveLabId(201L + i);
+            }
+            return list;
         });
         when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
         when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -334,10 +335,11 @@ class SurveyWaveServiceImplTest {
         assertThat(response.getLabLinks()).hasSize(2);
         assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("TokenLabOne00000000001");
         assertThat(response.getLabLinks().get(1).getToken()).isEqualTo("TokenLabTwo00000000002");
+        verify(transactionManager, times(1)).getTransaction(any(TransactionDefinition.class));
     }
 
     @Test
-    void releaseWave_retriesOnTokenCollisionAndSucceeds() {
+    void releaseWave_retriesEntireReleaseInFreshTxOnTokenCollision() {
         SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
         AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
         CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
@@ -351,14 +353,14 @@ class SurveyWaveServiceImplTest {
         when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
         when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
         when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
-        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of());
         when(linkTokenGenerator.generateToken()).thenReturn("DuplicateToken00000001", "UniqueToken00000000002");
-        when(waveLabRepository.saveAndFlush(any(WaveLab.class)))
+        when(waveLabRepository.saveAllAndFlush(any()))
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'wave_lab.uk_wave_lab_token'"))
                 .thenAnswer(inv -> {
-                    WaveLab wl = inv.getArgument(0);
-                    wl.setWaveLabId(301L);
-                    return wl;
+                    List<WaveLab> list = inv.getArgument(0);
+                    list.get(0).setWaveLabId(301L);
+                    return list;
                 });
         when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
         when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -367,7 +369,8 @@ class SurveyWaveServiceImplTest {
 
         assertThat(response.getGeneratedLabLinks()).isEqualTo(1);
         assertThat(response.getLabLinks().get(0).getToken()).isEqualTo("UniqueToken00000000002");
-        verify(waveLabRepository, times(2)).saveAndFlush(any(WaveLab.class));
+        verify(waveLabRepository, times(2)).saveAllAndFlush(any());
+        verify(transactionManager, times(2)).getTransaction(any(TransactionDefinition.class));
     }
 
     @Test
@@ -385,17 +388,76 @@ class SurveyWaveServiceImplTest {
         when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
         when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
         when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
-        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.empty());
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of());
         when(linkTokenGenerator.generateToken()).thenReturn("CollidingToken00000001");
-        when(waveLabRepository.saveAndFlush(any(WaveLab.class)))
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(waveLabRepository.saveAllAndFlush(any()))
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uk_wave_lab_token'"));
 
         assertThatThrownBy(() -> service.releaseWave(50L))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("unique lab link token");
+                .hasMessageContaining("unique lab link tokens");
 
         assertThat(scheduledWave.getStatus()).isEqualTo(WaveStatus.SCHEDULED);
-        verify(waveLabRepository, times(5)).saveAndFlush(any(WaveLab.class));
+        verify(waveLabRepository, times(5)).saveAllAndFlush(any());
+        verify(transactionManager, times(5)).getTransaction(any(TransactionDefinition.class));
+    }
+
+    @Test
+    void releaseWave_doesNotRetryOnUnrelatedDataIntegrityViolation() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of());
+        when(linkTokenGenerator.generateToken()).thenReturn("SomeToken0000000000001");
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(waveLabRepository.saveAllAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("Foreign key constraint fails: fk_wave_lab_wave"));
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(scheduledWave.getStatus()).isEqualTo(WaveStatus.SCHEDULED);
+        verify(waveLabRepository, times(1)).saveAllAndFlush(any());
+        verify(transactionManager, times(1)).getTransaction(any(TransactionDefinition.class));
+    }
+
+    @Test
+    void releaseWave_throwsConflictOnConcurrentWaveLabPairDuplicate() {
+        SurveyForm activeForm = buildForm(10L, 101L, FormStatus.ACTIVE);
+        AppUser admin = AppUser.builder().userId(7L).role(Role.SURVEY_ADMIN).build();
+        CustomUserDetails principal = new CustomUserDetails(7L, "survey@nps.edu", "hash", Role.SURVEY_ADMIN, null, true);
+        SurveyWave scheduledWave = SurveyWave.builder()
+                .waveId(50L).form(activeForm).waveNo(1).name("Wave 1")
+                .startAt(Instant.now()).endAt(Instant.now().plus(7, ChronoUnit.DAYS))
+                .status(WaveStatus.SCHEDULED).createdBy(admin).build();
+        SurveyAssignment a1 = SurveyAssignment.builder()
+                .id(new SurveyAssignmentId(10L, 1001L)).form(activeForm).build();
+
+        when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
+        when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
+        when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of());
+        when(linkTokenGenerator.generateToken()).thenReturn("SomeToken0000000000001");
+        when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
+        when(waveLabRepository.saveAllAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uk_wave_lab_wave_lab'"));
+
+        assertThatThrownBy(() -> service.releaseWave(50L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("already in progress");
+
+        verify(waveLabRepository, times(1)).saveAllAndFlush(any());
     }
 
     @Test
@@ -416,7 +478,7 @@ class SurveyWaveServiceImplTest {
         when(coeScopeGuard.getCurrentUser()).thenReturn(principal);
         when(surveyWaveRepository.findById(50L)).thenReturn(Optional.of(scheduledWave));
         when(surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(10L)).thenReturn(List.of(a1));
-        when(waveLabRepository.findByWaveWaveIdAndLabId(50L, 1001L)).thenReturn(Optional.of(existing));
+        when(waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(50L)).thenReturn(List.of(existing));
         when(appUserRepository.findById(7L)).thenReturn(Optional.of(admin));
         when(surveyWaveRepository.saveAndFlush(any(SurveyWave.class))).thenAnswer(inv -> inv.getArgument(0));
 

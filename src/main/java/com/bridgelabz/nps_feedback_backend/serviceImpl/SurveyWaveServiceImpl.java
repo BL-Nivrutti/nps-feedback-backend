@@ -32,9 +32,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class SurveyWaveServiceImpl implements SurveyWaveService {
@@ -110,100 +113,104 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
         coeScopeGuard.assertSurveyAdmin();
         Long currentUserId = coeScopeGuard.getCurrentUser().getUserId();
 
-        List<Long> assignedLabIds = requiresNewTx.execute(status -> {
-            SurveyWave wave = findWaveOrThrow(waveId);
-            if (wave.getStatus() != WaveStatus.SCHEDULED) {
-                throw new BadRequestException("Only SCHEDULED waves can be released");
-            }
-            if (wave.getForm().getStatus() != FormStatus.ACTIVE) {
-                throw new BadRequestException("Wave can only be released for an ACTIVE survey form");
-            }
-
-            List<SurveyAssignment> assignments =
-                    surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(wave.getForm().getFormId());
-            if (assignments.isEmpty()) {
-                throw new BadRequestException(
-                        "Cannot release wave: no labs are assigned to this survey form");
-            }
-            return assignments.stream().map(a -> a.getId().getLabId()).toList();
-        });
-
-        int generatedCount = 0;
-        int existingCount = 0;
-        List<WaveLabResponse> labLinks = new ArrayList<>(assignedLabIds.size());
-
-        for (Long labId : assignedLabIds) {
-            WaveLabResult result = createOrGetWaveLab(waveId, labId);
-            if (result.created()) {
-                generatedCount++;
-            } else {
-                existingCount++;
-            }
-            labLinks.add(result.response());
-        }
-
-        SurveyWaveResponse releasedWave = requiresNewTx.execute(status -> {
-            SurveyWave wave = findWaveOrThrow(waveId);
-            if (wave.getStatus() != WaveStatus.SCHEDULED) {
-                throw new BadRequestException("Only SCHEDULED waves can be released");
-            }
-            AppUser releaser = appUserRepository.findById(currentUserId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found"));
-
-            wave.setStatus(WaveStatus.ACTIVE);
-            wave.setReleasedBy(releaser);
-            wave.setReleasedAt(Instant.now());
-
-            return surveyWaveMapper.toResponse(surveyWaveRepository.saveAndFlush(wave));
-        });
-
-        return WaveReleaseResponse.builder()
-                .wave(releasedWave)
-                .generatedLabLinks(generatedCount)
-                .existingLabLinks(existingCount)
-                .labLinks(labLinks)
-                .build();
-    }
-
-    private WaveLabResult createOrGetWaveLab(Long waveId, Long labId) {
         for (int attempt = 1; attempt <= MAX_TOKEN_ATTEMPTS; attempt++) {
             try {
-                return requiresNewTx.execute(status -> {
-                    Optional<WaveLab> existing = waveLabRepository.findByWaveWaveIdAndLabId(waveId, labId);
-                    if (existing.isPresent()) {
-                        return new WaveLabResult(false, toWaveLabResponse(existing.get()));
-                    }
-
-                    SurveyWave wave = findWaveOrThrow(waveId);
-                    WaveLab waveLab = WaveLab.builder()
-                            .wave(wave)
-                            .labId(labId)
-                            .token(linkTokenGenerator.generateToken())
-                            .active(true)
-                            .build();
-
-                    WaveLab saved = waveLabRepository.saveAndFlush(waveLab);
-                    return new WaveLabResult(true, toWaveLabResponse(saved));
-                });
+                return requiresNewTx.execute(status -> releaseWaveOnce(waveId, currentUserId));
             } catch (DataIntegrityViolationException ex) {
                 if (hasConstraintViolation(ex, WAVE_LAB_PAIR_CONSTRAINT)) {
-                    WaveLab existing = requiresNewTx.execute(status ->
-                            waveLabRepository.findByWaveWaveIdAndLabId(waveId, labId)
-                                    .orElseThrow(() -> ex));
-                    return new WaveLabResult(false, toWaveLabResponse(existing));
+                    throw new ConflictException(
+                            "Wave release is already in progress or completed due to concurrent requests.");
                 }
                 if (!hasConstraintViolation(ex, WAVE_LAB_TOKEN_CONSTRAINT)) {
                     throw ex;
                 }
                 if (attempt == MAX_TOKEN_ATTEMPTS) {
                     throw new ConflictException(
-                            "Could not generate a unique lab link token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                            "Could not generate unique lab link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
                 }
             }
         }
 
         throw new ConflictException(
-                "Could not generate a unique lab link token after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+                "Could not generate unique lab link tokens after " + MAX_TOKEN_ATTEMPTS + " attempts.");
+    }
+
+    private WaveReleaseResponse releaseWaveOnce(Long waveId, Long currentUserId) {
+        SurveyWave wave = findWaveOrThrow(waveId);
+        if (wave.getStatus() != WaveStatus.SCHEDULED) {
+            throw new BadRequestException("Only SCHEDULED waves can be released");
+        }
+        if (wave.getForm().getStatus() != FormStatus.ACTIVE) {
+            throw new BadRequestException("Wave can only be released for an ACTIVE survey form");
+        }
+
+        List<SurveyAssignment> assignments =
+                surveyAssignmentRepository.findByIdFormIdOrderByIdLabIdAsc(wave.getForm().getFormId());
+        if (assignments.isEmpty()) {
+            throw new BadRequestException(
+                    "Cannot release wave: no labs are assigned to this survey form");
+        }
+
+        AppUser releaser = appUserRepository.findById(currentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found"));
+
+        Map<Long, WaveLab> existingByLabId = new HashMap<>();
+        Set<String> usedTokens = new HashSet<>();
+        for (WaveLab existing : waveLabRepository.findByWaveWaveIdOrderByLabIdAsc(waveId)) {
+            existingByLabId.put(existing.getLabId(), existing);
+            usedTokens.add(existing.getToken());
+        }
+
+        List<WaveLab> toCreate = new ArrayList<>();
+        List<WaveLab> existingToReturn = new ArrayList<>();
+        for (SurveyAssignment assignment : assignments) {
+            Long labId = assignment.getId().getLabId();
+            WaveLab existing = existingByLabId.get(labId);
+            if (existing != null) {
+                existingToReturn.add(existing);
+            } else {
+                String token = nextUniqueBatchToken(usedTokens);
+                toCreate.add(WaveLab.builder()
+                        .wave(wave)
+                        .labId(labId)
+                        .token(token)
+                        .active(true)
+                        .build());
+            }
+        }
+
+        List<WaveLab> savedNew = toCreate.isEmpty()
+                ? List.of()
+                : waveLabRepository.saveAllAndFlush(toCreate);
+
+        wave.setStatus(WaveStatus.ACTIVE);
+        wave.setReleasedBy(releaser);
+        wave.setReleasedAt(Instant.now());
+        SurveyWaveResponse releasedWave = surveyWaveMapper.toResponse(surveyWaveRepository.saveAndFlush(wave));
+
+        List<WaveLabResponse> labLinks = new ArrayList<>(existingToReturn.size() + savedNew.size());
+        for (WaveLab wl : existingToReturn) {
+            labLinks.add(toWaveLabResponse(wl));
+        }
+        for (WaveLab wl : savedNew) {
+            labLinks.add(toWaveLabResponse(wl));
+        }
+        labLinks.sort((a, b) -> Long.compare(a.getLabId(), b.getLabId()));
+
+        return WaveReleaseResponse.builder()
+                .wave(releasedWave)
+                .generatedLabLinks(savedNew.size())
+                .existingLabLinks(existingToReturn.size())
+                .labLinks(labLinks)
+                .build();
+    }
+
+    private String nextUniqueBatchToken(Set<String> usedTokens) {
+        String token;
+        do {
+            token = linkTokenGenerator.generateToken();
+        } while (!usedTokens.add(token));
+        return token;
     }
 
     private WaveLabResponse toWaveLabResponse(WaveLab waveLab) {
@@ -216,9 +223,6 @@ public class SurveyWaveServiceImpl implements SurveyWaveService {
                 .disabledAt(waveLab.getDisabledAt())
                 .createdAt(waveLab.getCreatedAt())
                 .build();
-    }
-
-    private record WaveLabResult(boolean created, WaveLabResponse response) {
     }
 
     private SurveyWaveResponse createWaveOnce(Long formId, CreateSurveyWaveRequest request, Long currentUserId) {
