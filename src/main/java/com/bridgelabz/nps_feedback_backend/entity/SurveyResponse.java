@@ -53,8 +53,8 @@ public class SurveyResponse {
     @Column(name = "lab_id", nullable = false)
     private Long labId;
 
-    @Column(name = "learner_id")
-    private Long learnerId;
+    @Column(name = "learner_id", length = 64)
+    private String learnerId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "invitation_id")

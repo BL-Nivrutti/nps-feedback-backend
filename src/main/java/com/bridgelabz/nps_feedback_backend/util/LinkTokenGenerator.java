@@ -3,7 +3,11 @@ package com.bridgelabz.nps_feedback_backend.util;
 import org.springframework.stereotype.Component;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.HexFormat;
 
 /**
  * Generates opaque, URL-safe, 128-bit cryptographically random tokens encoded in base62
@@ -28,6 +32,22 @@ public class LinkTokenGenerator {
         byte[] randomBytes = new byte[TOKEN_BYTES];
         secureRandom.nextBytes(randomBytes);
         return encodeBase62FixedWidth(randomBytes);
+    }
+
+    /**
+     * Computes a lowercase 64-char SHA-256 hex digest for constant-length indexed token lookup (UC-04).
+     */
+    public String hashToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new IllegalArgumentException("Token must not be blank");
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(rawToken.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hashed);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm not available", ex);
+        }
     }
 
     private String encodeBase62FixedWidth(byte[] bytes) {

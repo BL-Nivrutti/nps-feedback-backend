@@ -34,4 +34,16 @@ class LinkTokenGeneratorTest {
 
         assertThat(tokens).hasSize(sampleSize);
     }
+
+    @Test
+    void hashToken_returnsDeterministic64CharLowercaseHexSha256() {
+        String token = generator.generateToken();
+
+        String hash1 = generator.hashToken(token);
+        String hash2 = generator.hashToken(token);
+
+        assertThat(hash1).matches("^[0-9a-f]{64}$");
+        assertThat(hash1).isEqualTo(hash2);
+        assertThat(hash1).isNotEqualTo(token);
+    }
 }
